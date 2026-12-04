@@ -121,9 +121,13 @@ document.querySelectorAll("[data-feed]").forEach((panel) => {
     }
 
     if (panel.hasAttribute("data-feed-autostart")) {
-        start();
+        if (document.documentElement.classList.contains("dashboard-intro-pending")) {
+            document.addEventListener("indshield:dashboard-ready", start, {once: true});
+        } else {
+            start();
+        }
         window.addEventListener("pageshow", (event) => {
-            if (event.persisted) start();
+            if (event.persisted && !document.documentElement.classList.contains("dashboard-intro-pending")) start();
         });
     }
     window.addEventListener("pagehide", () => {
