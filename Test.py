@@ -1,5 +1,6 @@
-from app import db
-from app import complaint
+"""Compatibility entry point for initializing the local database."""
 
-db.create_all()
-print("Tables created successfully!")
+from app import app
+
+if __name__ == "__main__":
+    app.cli.main(args=["init-db"])

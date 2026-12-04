@@ -165,87 +165,41 @@ git clone https://github.com/SurajSanap/IndShield.git
 cd IndShield
 ```
 
-## 2. **Set Up a Virtual Environment**
+### Set up Python
+
+Create a Python 3.12 virtual environment.
 
 ```bash
-python -m venv venv
-source venv/bin/activate   # On Mac/Linux
-venv\Scripts\activate      # On Windows
+python -m venv .venv
 ```
 
-## 3. **Install Dependencies**
-
-The project uses Flask, OpenCV, SQLAlchemy, Twilio, etc. Install them:
+Activate it with `source .venv/bin/activate` on macOS or Linux. In Windows PowerShell, use `.venv\Scripts\Activate.ps1`.
 
 ```bash
-pip install -r requirements.txt
-```
-
-> If you are getting error with any dependancy then just remove it's version from requirements.txt (ex. pandas == 1.22.3 -> pandas) and rerun above 'pip install -r requirements.txt'
-
-## 4. **Set Up Environment Variables**
-
-Create a `.env` file in the project root with values for:
-
-```env
-FLASK_SECRET_KEY=your_secret_key
-TWILIO_ACCOUNT_SID=your_twilio_sid
-TWILIO_AUTH_TOKEN=your_twilio_auth
-TWILIO_PHONE_NUMBER=+1234567890
-ADMIN_PHONE_NUMBER=+0987654321
-GEMINI_API_KEY=your_google_gemini_key
-```
-
-> No need to add Twilio config, it's not yet implemented.
-
-## 5. **Prepare Database**
-
-The app uses SQLite for:
-
-* `user.db`
-* `complaint.db`
-* `cams.db`
-* `alerts.db`
-
-Run migrations:
-
-```bash
-flask db init
-flask db migrate -m "Initial migration"
-flask db upgrade
-```
-
-## 6. **Run the App**
-
-```bash
+python -m pip install -r requirements.txt
+python -m flask --app app init-db
 python app.py
 ```
 
-<img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
+Open `http://127.0.0.1:5000` and create an account. Flask stores user, camera, alert, and complaint records in `instance/user.db` by default. Set `DATABASE_URL` to use a different database. Existing tables in that database are preserved when running `init-db`.
 
-### Connecting a Camera via IP Address
+Copy `.env.example` to `.env` to configure optional services. Set a persistent random `FLASK_SECRET_KEY` to keep sessions across restarts and workers. Set `SESSION_COOKIE_SECURE=1` when serving exclusively over HTTPS.
 
-You can use the **[IP Webcam](https://play.google.com/store/apps/details?id=com.pas.webcam&hl=en_IN)** app to connect your camera to the application. Follow these steps:
+### Connect a camera
 
-1. **Install the App**
-   Download and install the **IP Webcam** app from the [Google Play Store](https://play.google.com/store/apps/details?id=com.pas.webcam&hl=en_IN).
+In **Manage Camera**, enter a camera index such as `0` for a webcam connected to the server. For a network camera, add its stream to `INDSHIELD_CAMERA_SOURCES` and use its name in the camera form.
 
-2. **Configure the Camera**
+```env
+INDSHIELD_CAMERA_SOURCES={"workshop":"http://192.168.1.100:8080/video"}
+```
 
-   * Open the app and adjust your desired settings (resolution, quality, etc.).
-   * Start the server within the app. The app will display an **IP address** (e.g., `http://192.168.1.100:8080`).
+For a previously saved host and port, use that same value as the mapping key. The configured URL stays on the server.
 
-3. **Connect via the Application**
+### Run the workflow tests
 
-   * Open your application.
-   * Enter the displayed IP address and port from the app into the camera connection field.
-   * Click **Connect** to start streaming.
-
-4. **Verify the Connection**
-
-   * You should now see the live feed from your camera within the application.
-
-<img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
+```bash
+python -m unittest discover -s tests -v
+```
 
 <h2 id="featured-in"> 🏆 Featured In: </h2>
 

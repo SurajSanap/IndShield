@@ -50,14 +50,15 @@
                                         <td>{{ complaint_submited.description }}</td>
                                         <td>
                                             {% if complaint_submited.file_data %}
-                                                <img src="data:image/jpeg;base64,{{ complaint_submited.file_data }}" 
-                                                     class="img-fluid img-thumbnail" alt="Complaint File">
+                                                <a href="{{ url_for('complaint_attachment', id=complaint_submited.id) }}">Download attachment</a>
                                             {% else %}
                                                 No File Attached
                                             {% endif %}
                                         </td>
                                         <td>
-                                            <a href="/delete/{{ complaint_submited.id }}" class="btn btn-outline-dark btn-sm mx-1">Delete</a>
+                                            <form action="{{ url_for('delete', id=complaint_submited.id) }}" method="post">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<button type="submit" class="btn btn-outline-secondary btn-sm">Delete</button></form>
                                         </td>
                                     </tr>
                                 {% endfor %}

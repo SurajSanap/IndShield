@@ -28,7 +28,7 @@
             
                 {% for category, message in messages %}
                 <div class="alert alert-primary alert-dismissible fade show" role="alert">
-                  <strong>Message!</strong> {{ message | safe}}
+                  <strong>Message!</strong> {{ message }}
                   <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
                 {% endfor %}
@@ -37,8 +37,10 @@
                 {% endwith %}
               </div>
                 <h2>Amplify Motion</h2>
+                {% if result %}<a class="btn" href="{{ url_for('download_video', result_id=result) }}">Download amplified video</a>{% endif %}
                 <div class="container my-4">
                   <form action="/upload_file" method="post" enctype="multipart/form-data">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
               
                     <div id="content" class="mb-3">
                       <label for="formFile" class="form-label">Select a video file to upload</label>
@@ -63,35 +65,3 @@
 </body>
 
 </html>
-
-</body>
-
-
-</html>
-
-
-  <!-- <div id="msg" class="container my-4">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-    {% if messages %}
-
-    {% for category, message in messages %}
-    <div class="alert alert-primary alert-dismissible fade show" role="alert">
-      <strong>Message!</strong> {{ message | safe}}
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-    </div>
-    {% endfor %}
-
-    {% endif %}
-    {% endwith %}
-  </div>
-  <div class="container my-4">
-    <form action="/upload_file" method="post" enctype="multipart/form-data">
-
-      <div id="content" class="mb-3">
-        <label for="formFile" class="form-label">Select a video file to upload</label>
-        <input class="form-control" type="file" name="file" id="formFile">
-      </div>
-      <button type="submit" class="btn">Upload</button>
-
-    </form>
-  </div> -->

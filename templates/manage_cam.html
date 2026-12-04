@@ -33,6 +33,7 @@
                 <div class="formBx">
                     <h2>Camera Details</h2>
                     <form action="/get_cam_details" method="POST">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                         <div class="inputBx">
                             <span>Camera ID</span>
                             <input type="text" name="Cam_id">
@@ -79,7 +80,7 @@
                                         <td>{{ "Yes" if camera.restricted_zone else "No" }}</td>
                                         <td>{{ "Yes" if camera.safety_gear_detection else "No" }}</td>
                                         <td>
-                                            <a href="/delete_camera/{{camera.id}}" type="button" class="btn btn-outline-dark btn-sm mx-1">Delete</a>
+                                            <button type="submit" class="btn btn-outline-dark btn-sm" form="delete-camera-{{ camera.id }}">Delete</button>
 
                                         </td>
                                     </tr>
@@ -89,6 +90,11 @@
                             </table>
                         </div>
                     </form>
+                    {% for camera in cameras %}
+                      <form id="delete-camera-{{ camera.id }}" action="{{ url_for('delete_camera', id=camera.id) }}" method="post">
+                        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                      </form>
+                    {% endfor %}
                 </div>
             </div>
            
