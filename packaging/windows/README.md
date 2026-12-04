@@ -1,5 +1,7 @@
 # IndShield for Windows
 
+[Download the Windows x64 preview installer](https://github.com/SurajSanap/IndShield/releases/download/windows-v0.3.0/IndShieldSetup.exe). The [0.3.0 release](https://github.com/SurajSanap/IndShield/releases/tag/windows-v0.3.0) includes the SHA-256 checksum and third-party notices.
+
 The installer adds IndShield to the Start menu. IndShield opens in its own resizable Windows window with an animated startup screen. Create the operator account and test a camera in that window. Keep the dashboard feed open while monitoring. Closing the window stops the local service.
 
 The desktop window uses Microsoft Edge WebView2. Setup downloads the Evergreen Runtime from Microsoft when it is missing. An offline PC can run setup once the runtime is installed.
