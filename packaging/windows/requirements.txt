@@ -1,3 +1,4 @@
 -r ../../requirements.txt
 PyInstaller>=6.16,<7
+pywebview==6.2.1
 waitress>=3.0.2,<4

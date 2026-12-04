@@ -1,6 +1,8 @@
 # IndShield Windows pilot
 
-The installer adds IndShield to the Start menu. Launch it to open the local dashboard, create the operator account, and test a camera. Keep the IndShield control window and dashboard feed open while monitoring.
+The installer adds IndShield to the Start menu. IndShield opens in its own resizable Windows window with an animated startup screen. Create the operator account and test a camera in that window. Keep the dashboard feed open while monitoring. Closing the window stops the local service.
+
+The desktop window uses Microsoft Edge WebView2. Setup downloads the Evergreen Runtime from Microsoft when it is missing. An offline PC can run setup once the runtime is installed.
 
 ## Build on Windows x64
 
