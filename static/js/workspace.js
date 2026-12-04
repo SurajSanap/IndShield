@@ -21,41 +21,113 @@ if (navigation && menuButton) {
 }
 
 document.querySelectorAll("[data-feed]").forEach((panel) => {
-    const image = panel.querySelector("img");
-    const button = panel.querySelector("button");
+    let image = panel.querySelector("img");
+    const button = panel.querySelector("[data-feed-toggle]");
     const status = panel.querySelector("[data-feed-status]");
+    const message = panel.querySelector("[data-feed-message]");
+    const placeholder = panel.querySelector("[data-feed-placeholder]");
+    const select = panel.querySelector("[data-feed-select]");
+    const checks = panel.querySelector("[data-feed-checks]");
+    const fullscreen = panel.querySelector("[data-feed-fullscreen]");
+    const details = new Map(Array.from(panel.querySelectorAll("[data-feed-details]"), (item) => [item.dataset.feedDetails, item]));
     let connectionTimeout;
 
-    function stop(message) {
+    function setState(state, label, action) {
+        panel.dataset.state = state;
+        status.textContent = label;
+        button.textContent = action;
+        if (message) message.textContent = label;
+        if (placeholder) placeholder.hidden = state === "live";
+    }
+
+    function stop(state, label, action) {
         clearTimeout(connectionTimeout);
         image.removeAttribute("src");
         image.hidden = true;
-        panel.dataset.state = "idle";
-        status.textContent = message;
-        button.textContent = "Start feed";
+        setState(state, label, action);
+    }
+
+    function start() {
+        // Keep callbacks from a cancelled stream from updating the next camera.
+        clearTimeout(connectionTimeout);
+        image.removeAttribute("src");
+        const pending = image.cloneNode();
+        pending.hidden = true;
+        image.replaceWith(pending);
+        image = pending;
+        setState("connecting", "Connecting…", "Pause feed");
+        pending.addEventListener("load", () => {
+            if (pending !== image || panel.dataset.state !== "connecting") return;
+            clearTimeout(connectionTimeout);
+            image.hidden = false;
+            setState("live", "Live", "Pause feed");
+        });
+        pending.addEventListener("error", () => {
+            if (pending !== image || !isStreaming()) return;
+            stop("error", "Camera unavailable", "Retry feed");
+        });
+        connectionTimeout = setTimeout(() => stop("error", "Connection timed out", "Retry feed"), 20000);
+        pending.src = panel.dataset.feed;
+    }
+
+    function isStreaming() {
+        return ["connecting", "live"].includes(panel.dataset.state);
+    }
+
+    function selectCamera() {
+        const selected = select.selectedOptions[0];
+        panel.dataset.feed = selected.dataset.url;
+        image.alt = `Live feed for ${selected.textContent.trim()}`;
+        const detail = details.get(selected.value);
+        if (checks && detail) checks.replaceChildren(detail.content.cloneNode(true));
     }
 
     button.addEventListener("click", () => {
-        if (panel.dataset.state !== "idle") {
-            stop("Feed stopped");
-            return;
-        }
-        panel.dataset.state = "connecting";
-        status.textContent = "Connecting…";
-        button.textContent = "Stop feed";
-        image.src = panel.dataset.feed;
-        connectionTimeout = setTimeout(() => stop("Feed timed out. Try again."), 20000);
+        if (isStreaming()) stop("idle", "Feed paused", "Resume feed");
+        else start();
     });
 
-    image.addEventListener("load", () => {
-        if (panel.dataset.state === "idle") return;
-        clearTimeout(connectionTimeout);
-        image.hidden = false;
-        panel.dataset.state = "live";
-        status.textContent = "Feed connected";
-    });
-    image.addEventListener("error", () => {
-        if (panel.dataset.state !== "idle") stop("Camera unavailable. Try again.");
+    if (select) {
+        try {
+            const saved = sessionStorage.getItem(panel.dataset.feedPreference);
+            if (Array.from(select.options).some((option) => option.value === saved)) select.value = saved;
+        } catch {}
+        selectCamera();
+        select.addEventListener("change", () => {
+            selectCamera();
+            try {
+                sessionStorage.setItem(panel.dataset.feedPreference, select.value);
+            } catch {}
+            start();
+        });
+    }
+
+    if (fullscreen && document.fullscreenEnabled) {
+        fullscreen.hidden = false;
+        fullscreen.addEventListener("click", async () => {
+            try {
+                if (document.fullscreenElement === panel) await document.exitFullscreen();
+                else await panel.requestFullscreen();
+            } catch {
+                fullscreen.focus();
+            }
+        });
+        document.addEventListener("fullscreenchange", () => {
+            const active = document.fullscreenElement === panel;
+            fullscreen.setAttribute("aria-pressed", String(active));
+            fullscreen.setAttribute("aria-label", active ? "Exit full screen" : "Full screen");
+            fullscreen.title = active ? "Exit full screen" : "Full screen";
+        });
+    }
+
+    if (panel.hasAttribute("data-feed-autostart")) {
+        start();
+        window.addEventListener("pageshow", (event) => {
+            if (event.persisted) start();
+        });
+    }
+    window.addEventListener("pagehide", () => {
+        if (isStreaming()) stop("idle", "Feed paused", "Resume feed");
     });
 });
 

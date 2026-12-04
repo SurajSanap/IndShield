@@ -171,6 +171,33 @@ small { color: var(--muted); }
 }
 .camera-picture img { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: contain; background: #0a0d0e; }
 .camera-picture .empty-icon { font-size: 1.55rem; }
+.content:has(.live-heading) { padding-top: clamp(1rem, 2.1vw, 1.75rem); }
+.live-heading { align-items: center; }
+.live-heading h1 { font-size: clamp(2rem, 4vw, 2.85rem); }
+.live-heading + .camera-console { margin-top: .85rem; }
+.camera-console { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.camera-console-bar, .camera-console-footer { padding: .65rem .85rem; }
+.camera-console-bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.camera-selector { display: flex; align-items: center; gap: .6rem; max-width: 100%; color: var(--muted); font-size: .86rem; font-weight: 650; }
+.camera-selector select { width: clamp(8rem, 22vw, 15rem); padding-block: .53rem; }
+.camera-console-tools { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.camera-live-status { display: flex; align-items: center; gap: .45rem; margin-inline-end: .25rem; }
+.feed-signal { width: .46rem; height: .46rem; border-radius: 50%; background: var(--muted); }
+.camera-console[data-state="live"] .feed-signal { background: var(--green); box-shadow: 0 0 .55rem #78edb16b; }
+.camera-console[data-state="connecting"] .feed-signal { background: var(--amber); animation: connect-pulse 1.15s ease-in-out infinite alternate; }
+.camera-console[data-state="error"] :is(.feed-status, .feed-placeholder) { color: var(--red); }
+.camera-console[data-state="error"] .feed-signal { background: var(--red); }
+.camera-console .camera-viewport {
+    min-height: 0; max-height: 72dvh; border: 0; border-block: 1px solid var(--line); border-radius: 0;
+    background: radial-gradient(ellipse at center, #1a2c29, #0d1415 72%);
+}
+.camera-console .camera-viewport img { animation: feed-appear .22s ease both; }
+.feed-placeholder { display: grid; justify-items: center; gap: .6rem; color: var(--muted); font-size: .9rem; }
+.feed-placeholder .empty-icon { margin: 0; }
+.camera-console:fullscreen { display: flex; flex-direction: column; border: 0; border-radius: 0; background: #090d0e; }
+.camera-console:fullscreen .camera-viewport { flex: 1; max-height: none; aspect-ratio: auto; }
+@keyframes connect-pulse { from { opacity: .45; } to { opacity: 1; } }
+@keyframes feed-appear { from { opacity: 0; } to { opacity: 1; } }
 .feed-bottom { display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
 .feed-status { font-size: .82rem; color: var(--muted); }
 [data-state="live"] .feed-status { color: var(--green); }
@@ -269,6 +296,17 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
     .metric { padding: .75rem; }
     .auth-layout { grid-template-columns: 1fr; min-height: 0; }
     .auth-layout .hero { min-height: 12rem; }
+    .camera-console-bar, .camera-console-footer { padding: .6rem; }
+    .camera-console-tools { justify-content: flex-end; }
+}
+@media (max-width: 455px) {
+    .live-heading { gap: .55rem; }
+    .live-heading h1 { font-size: clamp(1.45rem, 6.5vw, 1.8rem); }
+    .live-heading .btn { min-height: 2.4rem; padding-inline: .65rem; font-size: .82rem; }
+    .camera-selector { width: 100%; }
+    .camera-selector select { flex: 1; }
+    .camera-console-tools { width: 100%; }
+    .camera-live-status { margin-inline-end: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

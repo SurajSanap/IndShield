@@ -4,17 +4,53 @@
 {% set page_name = 'Overview' %}
 {% block title %}Overview · IndShield{% endblock %}
 {% block content %}
-<section class="hero" aria-labelledby="overview-title">
-    <div class="hero-copy">
-        <p class="eyebrow">Safety operations</p>
-        <h1 id="overview-title">Safety overview</h1>
-        <p>Monitor camera feeds, review safety incidents, and follow up on workplace reports.</p>
-        <div class="hero-actions">
-            <a class="btn btn-primary" href="{{ url_for('manage_cam_page') }}"><span aria-hidden="true">＋</span> Manage cameras</a>
-            <a class="btn" href="{{ url_for('notifications') }}">View incidents <span aria-hidden="true">↗</span></a>
+{% set available = cameras | selectattr('Cam_id') | list %}
+<header class="page-heading live-heading">
+    <h1>Live cameras</h1>
+    <a class="btn" href="{{ url_for('manage_cam_page') }}">Manage cameras <span aria-hidden="true">↗</span></a>
+</header>
+{% if available %}
+{% set primary = available[0] %}
+<section class="camera-console" aria-label="Camera preview"
+         data-feed="{{ url_for('video_feed', Cam_id=primary.Cam_id) }}" data-feed-autostart
+         data-feed-preference="indshield.camera.{{ current_user.id }}" data-state="idle">
+    <div class="camera-console-bar">
+        <div class="camera-selector">
+            <label for="live-camera">Camera</label>
+            <select id="live-camera" data-feed-select>
+                {% for camera in available %}
+                <option value="{{ camera.id }}" data-url="{{ url_for('video_feed', Cam_id=camera.Cam_id) }}">{{ identity(camera) }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="camera-console-tools">
+            <div class="camera-live-status" role="status"><span aria-hidden="true" class="feed-signal"></span><span class="feed-status" data-feed-status>Ready to connect</span></div>
+            <button class="btn" type="button" data-feed-toggle>Start feed</button>
+            <button class="btn btn-icon" type="button" data-feed-fullscreen aria-label="Full screen" aria-pressed="false" title="Full screen" hidden><span aria-hidden="true">⛶</span></button>
         </div>
     </div>
+    <div class="camera-picture camera-viewport">
+        <div class="feed-placeholder" data-feed-placeholder aria-hidden="true">
+            <span class="empty-icon">▣</span>
+            <strong data-feed-message>Ready to connect</strong>
+        </div>
+        <img alt="Live feed for {{ identity(primary) }}" hidden>
+    </div>
+    <div class="camera-console-footer">
+        <div class="tag-row" aria-label="Enabled safety checks" data-feed-checks>{{ checks(primary) }}</div>
+        {% for camera in available %}
+        <template data-feed-details="{{ camera.id }}">{{ checks(camera) }}</template>
+        {% endfor %}
+    </div>
+    <noscript><p class="camera-console-footer">Enable JavaScript to control the live preview.</p></noscript>
 </section>
+{% else %}
+<section class="panel" aria-label="Camera preview">
+    {% call empty('▣', 'Add your first camera', 'Use a local webcam or add a configured network camera to start watching.') %}
+    <a class="btn btn-primary" href="{{ url_for('manage_cam_page') }}">Add a camera</a>
+    {% endcall %}
+</section>
+{% endif %}
 <section class="metric-grid" aria-label="Workspace totals">
     {% for label, value, icon in [
         ('Configured cameras', cameras|length, '▣'), ('Enabled checks', active_checks, '◈'),
@@ -23,37 +59,17 @@
     <div class="metric"><small>{{ label }}</small><span class="metric-symbol" aria-hidden="true">{{ icon }}</span><strong>{{ value }}</strong></div>
     {% endfor %}
 </section>
-<div class="dashboard-grid">
-    <section class="panel" aria-labelledby="feeds-title">
-        <div class="panel-heading"><h2 id="feeds-title">Camera feeds</h2><a class="text-link" href="{{ url_for('manage_cam_page') }}">Camera settings <span aria-hidden="true">↗</span></a></div>
-        {% for camera in cameras %}
-        <article class="camera-panel"{% if camera.Cam_id %} data-feed="{{ url_for('video_feed', Cam_id=camera.Cam_id) }}" data-state="idle"{% endif %}>
-            <h3>{{ identity(camera) }}</h3>
-            <div class="camera-picture"><span class="empty-icon" aria-hidden="true">▣</span><img alt="Live feed for {{ identity(camera) }}" hidden></div>
-            <div class="feed-bottom">
-                <span class="feed-status" data-feed-status aria-live="polite">{{ 'Feed stopped' if camera.Cam_id else 'Camera ID is missing' }}</span>
-                {% if camera.Cam_id %}<button class="btn" type="button">Start feed</button>{% endif %}
-            </div>
-            <div class="tag-row">{{ checks(camera) }}</div>
-        </article>
-        {% else %}
-        {% call empty('▣', 'Add your first camera', 'Use a webcam connected to this server or choose a configured network stream.') %}
-            <a class="btn btn-primary" href="{{ url_for('manage_cam_page') }}">Add a camera</a>
-        {% endcall %}
+<section class="panel" aria-labelledby="recent-title">
+    <div class="panel-heading"><h2 id="recent-title">Recent incidents</h2><a class="text-link" href="{{ url_for('notifications') }}">View all incidents <span aria-hidden="true">↗</span></a></div>
+    {% if recent_alerts %}
+    <ul class="incident-list">
+        {% for alert in recent_alerts %}
+        <li><span class="incident-dot" aria-hidden="true"></span><div><strong>{{ alert.alert_type }}</strong>
+            {% if alert.date_time %}<p>{{ alert.date_time.strftime('%d %b · %H:%M') }}</p>{% endif %}</div></li>
         {% endfor %}
-    </section>
-    <section class="panel" aria-labelledby="recent-title">
-        <div class="panel-heading"><h2 id="recent-title">Recent incidents</h2><a class="text-link" href="{{ url_for('notifications') }}">View all <span aria-hidden="true">↗</span></a></div>
-        {% if recent_alerts %}
-        <ul class="incident-list">
-            {% for alert in recent_alerts %}
-            <li><span class="incident-dot" aria-hidden="true"></span><div><strong>{{ alert.alert_type }}</strong>
-                {% if alert.date_time %}<p>{{ alert.date_time.strftime('%d %b · %H:%M') }}</p>{% endif %}</div></li>
-            {% endfor %}
-        </ul>
-        {% else %}
-        {{ empty('◇', 'No incidents recorded', 'Camera alerts appear here after a detector confirms an event.') }}
-        {% endif %}
-    </section>
-</div>
+    </ul>
+    {% else %}
+    {{ empty('◇', 'No incidents recorded', 'Camera alerts appear here after a detector confirms an event.') }}
+    {% endif %}
+</section>
 {% endblock %}

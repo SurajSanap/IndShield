@@ -23,7 +23,7 @@
         <article class="camera-panel" data-feed="{{ url_for('live_recognition_route', camera=camera.id) }}" data-state="idle">
             <h3>{{ camera.Cam_id }}</h3>
             <div class="camera-picture"><span class="empty-icon" aria-hidden="true">◎</span><img alt="Recognition feed for camera {{ camera.Cam_id }}" hidden></div>
-            <div class="feed-bottom"><span class="feed-status" data-feed-status aria-live="polite">Feed stopped</span><button class="btn" type="button">Start feed</button></div>
+            <div class="feed-bottom"><span class="feed-status" data-feed-status aria-live="polite">Feed stopped</span><button class="btn" type="button" data-feed-toggle>Start feed</button></div>
         </article>
         {% endfor %}
     {% endif %}
