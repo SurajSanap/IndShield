@@ -1,6 +1,7 @@
 """Start the local Windows app and manage its lifetime."""
 
 import argparse
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import logging
@@ -9,7 +10,6 @@ import os
 from pathlib import Path
 import secrets
 import threading
-import webbrowser
 
 
 def create_mutex(name):
@@ -23,28 +23,8 @@ def create_mutex(name):
     return kernel, handle, ctypes.get_last_error() == 183
 
 
-def open_window(server, address, data_dir):
-    import tkinter as tk
-    from tkinter import ttk
-
-    window = tk.Tk()
-    window.title("IndShield")
-    window.minsize(375, 160)
-    panel = ttk.Frame(window, padding=20)
-    panel.grid(sticky="nsew")
-    ttk.Label(panel, text="IndShield is running", font=("Segoe UI", 16, "bold")).grid(sticky="w")
-    ttk.Label(panel, text="Keep this window open while using the dashboard.").grid(sticky="w", pady=(4, 16))
-    actions = ttk.Frame(panel)
-    actions.grid(sticky="w")
-    ttk.Button(actions, text="Open dashboard", command=lambda: webbrowser.open(address)).pack(side="left")
-    ttk.Button(actions, text="Exit IndShield", command=window.destroy).pack(side="left", padx=8)
-    ttk.Button(actions, text="Data folder", command=lambda: os.startfile(data_dir)).pack(side="left")
-    threading.Thread(target=server.run, name="indshield-http", daemon=True).start()
-    window.after(250, lambda: webbrowser.open(address))
-    window.mainloop()
-
-
-def run(data_dir, headless=False):
+@contextmanager
+def local_service(data_dir):
     from waitress import create_server
 
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -59,20 +39,77 @@ def run(data_dir, headless=False):
 
     with app.app_context():
         db.create_all()
-    server = create_server(app, host="127.0.0.1", port=0, threads=8)
+    # Allow Waitress to detect a disconnected client during a long-lived camera response.
+    server = create_server(app, host="127.0.0.1", port=0, threads=8, channel_request_lookahead=1)
     address = f"http://127.0.0.1:{server.effective_port}/"
     address_file = data_dir / "runtime-url.txt"
     try:
         address_file.write_text(address, encoding="ascii")
         logging.info("IndShield started at %s", address)
-        if headless:
-            server.run()
-        else:
-            open_window(server, address, data_dir)
+        yield server, address
     finally:
-        server.close()
         server.task_dispatcher.shutdown(timeout=2)
+        server.close()
         address_file.unlink(missing_ok=True)
+
+
+def open_window(data_dir):
+    import webview
+
+    splash = (Path(__file__).resolve().parent / "templates" / "desktop_startup.html").read_text(encoding="utf-8")
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+    window = webview.create_window(
+        "IndShield", html=splash, width=1240, height=800, min_size=(680, 460),
+        background_color="#0e1817",
+    )
+    closed = threading.Event()
+    splash_loaded = threading.Event()
+    window.events.loaded += splash_loaded.set
+
+    def wait_for_window():
+        loaded = splash_loaded.wait(20)
+        if closed.is_set():
+            return False
+        if not loaded or webview.renderer != "edgechromium":
+            ctypes.windll.user32.MessageBoxW(
+                None, "IndShield needs the Microsoft Edge WebView2 Runtime. Run IndShield Setup to repair it.",
+                "IndShield", 0x10,
+            )
+            if not closed.is_set():
+                window.destroy()
+            return False
+        return True
+
+    def start_service():
+        try:
+            with local_service(data_dir) as (server, address):
+                if not wait_for_window() or closed.wait(.65):
+                    return
+                threading.Thread(target=server.run, name="indshield-http", daemon=True).start()
+                window.load_url(address)
+                closed.wait()
+        except Exception:
+            logging.exception("IndShield could not start its local workspace.")
+            if wait_for_window():
+                window.load_html(splash.replace("<body>", '<body class="failed">'))
+
+    worker = threading.Thread(target=start_service, name="indshield-startup")
+    worker.start()
+    try:
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(data_dir / "webview"))
+    finally:
+        closed.set()
+        splash_loaded.set()
+        worker.join()
+
+
+def run(data_dir, headless=False):
+    if headless:
+        with local_service(data_dir) as (server, _):
+            server.run()
+    else:
+        open_window(data_dir)
 
 
 def main():

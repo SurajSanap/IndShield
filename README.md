@@ -31,7 +31,9 @@
 
 <h2 id="overview">🔍 Overview</h2>
 
-**IndShield** is a web app for monitoring workplace cameras, reviewing recorded safety incidents, and collecting reports. Operators can manage local webcams and network streams, choose which safety checks run on each camera, and inspect video for subtle equipment movement.
+**IndShield** monitors workplace cameras, records safety incidents, and collects reports. Operators can manage local webcams and network streams, choose which safety checks run on each camera, and inspect video for subtle equipment movement.
+
+The Windows desktop pilot opens the workspace in a dedicated app window. [Windows installer and first-run guide](packaging/windows/README.md)
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 

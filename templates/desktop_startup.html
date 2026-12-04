@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>IndShield | Startup</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+            background: #0e1817;
+            color: #edf8f2;
+        }
+        body { margin: 0; }
+        main {
+            box-sizing: border-box;
+            display: grid;
+            min-height: 100vh;
+            place-content: center;
+            justify-items: center;
+            padding: 2rem;
+            text-align: center;
+            background: radial-gradient(ellipse at 50% 38%, #1a3429 0%, #101f1b 40%, #0e1817 73%);
+        }
+        .mark {
+            position: relative;
+            display: grid;
+            width: 6rem;
+            height: 6rem;
+            margin-bottom: 2rem;
+            place-items: center;
+            border: 1px solid #416854;
+            border-radius: 1.65rem;
+            background: linear-gradient(150deg, #305742, #19352a);
+            box-shadow: 0 0 3rem #78edb126, inset 0 1px #78edb133;
+        }
+        .mark::before {
+            grid-area: 1 / 1;
+            width: 2.1rem;
+            height: 2.1rem;
+            border: .17rem solid #78edb1;
+            border-radius: .28rem;
+            transform: rotate(45deg);
+            content: "";
+        }
+        .mark::after {
+            grid-area: 1 / 1;
+            width: .78rem;
+            height: .78rem;
+            border-radius: .12rem;
+            background: #78edb1;
+            transform: rotate(45deg);
+            animation: glow 1.8s ease-in-out infinite alternate;
+            content: "";
+        }
+        h1 { margin: 0 0 .5rem; font-size: clamp(2.4rem, 6vw, 4.2rem); letter-spacing: -.055em; line-height: 1.08; }
+        p { margin: 0; color: #b4cbc1; font-size: 1rem; }
+        .track {
+            width: 11rem;
+            height: .2rem;
+            margin-top: 1.7rem;
+            overflow: hidden;
+            border-radius: 1rem;
+            background: #54746566;
+        }
+        .track::before {
+            display: block;
+            width: 48%;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, #78edb133, #78edb1);
+            animation: sweep 1.25s ease-in-out infinite;
+            content: "";
+        }
+        .error, .failed .loading, .failed .track { display: none; }
+        .failed .error { display: block; }
+        .failed .mark::after { animation: none; }
+        .error strong { display: block; margin-bottom: .5rem; color: #f6d7c8; }
+        @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(215%); } }
+        @keyframes glow { from { opacity: .55; } to { opacity: 1; box-shadow: 0 0 1.25rem #78edb1; } }
+        @media (prefers-reduced-motion: reduce) {
+            .track::before, .mark::after { animation: none; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <div class="mark" aria-hidden="true"></div>
+        <h1>IndShield</h1>
+        <p class="loading" role="status">Starting your local workspace</p>
+        <div class="track" aria-hidden="true"></div>
+        <p class="error" role="alert"><strong>IndShield couldn’t start the workspace.</strong>Reopen IndShield, or check indshield.log in the app data folder.</p>
+    </main>
+</body>
+</html>
