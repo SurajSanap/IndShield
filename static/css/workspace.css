@@ -300,6 +300,9 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
     .camera-console-tools { justify-content: flex-end; }
 }
 @media (max-width: 455px) {
+    .live-heading { gap: .55rem; }
+    .live-heading h1 { font-size: clamp(1.45rem, 6.5vw, 1.8rem); }
+    .live-heading .btn { min-height: 2.4rem; padding-inline: .65rem; font-size: .82rem; }
     .camera-selector { width: 100%; }
     .camera-selector select { flex: 1; }
     .camera-console-tools { width: 100%; }
