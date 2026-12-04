@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
+from ipaddress import IPv4Address
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template,
                    request, send_file, session, url_for)
@@ -142,6 +144,41 @@ def camera_source(camera_id):
     if camera_id.isascii() and camera_id.isdecimal() and len(camera_id) <= 2:
         return int(camera_id)
     return app.config["CAMERA_SOURCES"].get(camera_id)
+
+
+def network_camera_choices():
+    choices = []
+    default_ports = {"http": 80, "https": 443, "rtsp": 554, "rtsps": 322}
+    for name, source in app.config["CAMERA_SOURCES"].items():
+        if not isinstance(source, str):
+            continue
+        try:
+            url = urlsplit(source)
+            if url.scheme not in default_ports:
+                continue
+            address = str(IPv4Address(url.hostname))
+            port = url.port if url.port is not None else default_ports[url.scheme]
+        except ValueError:
+            continue
+        if 1 <= port <= 65535:
+            choices.append({"name": name, "address": address, "port": port})
+    return choices
+
+
+def resolve_camera_address(address, port, choices):
+    try:
+        address = str(IPv4Address(address))
+        if not port.isascii() or not port.isdecimal() or len(port) > 5 or not 1 <= int(port) <= 65535:
+            raise ValueError
+    except ValueError as error:
+        raise ValueError("Enter a complete IPv4 address and a port from 1 to 65535.") from error
+    matches = [item["name"] for item in choices if (item["address"], item["port"]) == (address, int(port))]
+    if not matches:
+        raise ValueError("This address and port are not configured. Ask your administrator to register the stream.")
+    if len(matches) > 1:
+        raise ValueError("More than one stream uses this address and port. Choose the configured camera by name.")
+    return matches[0]
+
 
 # Routes
 @app.route('/')
@@ -315,24 +352,44 @@ def dash_page():
 @app.route('/manage_camera')
 @login_required
 def manage_cam_page():
+    return render_camera_settings(editing_id=request.args.get("edit", type=int))
+
+
+def render_camera_settings(editing_id=None, draft=None, source_error=None):
     cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
-    editing_id = request.args.get("edit", type=int)
     editing = next((camera for camera in cameras if camera.id == editing_id), None)
     if editing_id is not None and editing is None:
         abort(404)
-    return render_template("manage_cam.html", cameras=cameras, editing=editing)
+    return render_template("manage_cam.html", cameras=cameras, editing=editing,
+                           configured_names=sorted(app.config["CAMERA_SOURCES"]),
+                           network_choices=network_camera_choices(), draft=draft or {},
+                           source_error=source_error)
 
 @app.route('/get_cam_details', methods=['POST'])
 @login_required
 def getting_cam_details():
     camid = request.form.get("Cam_id", "").strip()
-    if not camid or len(camid) > 100 or camera_source(camid) is None:
-        flash("Enter a local camera index (0–99) or a configured camera name.", "error")
-        return redirect(url_for("manage_cam_page"))
     fire_bool = "fire" in request.form
     pose_bool = "pose_alert" in request.form
     r_bool = "R_zone" in request.form
     s_gear_bool = "Safety_gear" in request.form
+
+    use_ip_fields = request.form.get("source_kind") == "ip"
+    if use_ip_fields or (":" in camid and camera_source(camid) is None):
+        if use_ip_fields:
+            address = request.form.get("source_ip", "").strip()
+            port = request.form.get("source_port", "").strip()
+        else:
+            address, port = (part.strip() for part in camid.rsplit(":", 1))
+        try:
+            camid = resolve_camera_address(address, port, network_camera_choices())
+        except ValueError as error:
+            draft = {"ip": address[:15], "port": port[:5], "kind": "ip",
+                     "fire": fire_bool, "pose": pose_bool, "zone": r_bool, "gear": s_gear_bool}
+            return render_camera_settings(draft=draft, source_error=str(error)), 422
+    if not camid or len(camid) > 100 or camera_source(camid) is None:
+        flash("Enter a local camera index (0–99) or a configured camera name.", "error")
+        return redirect(url_for("manage_cam_page"))
 
     try:
         camera = Camera.query.filter_by(Cam_id=camid, user_id=current_user.id).first()

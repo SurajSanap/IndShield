@@ -211,7 +211,7 @@ small { color: var(--muted); }
 .form-stack { display: grid; gap: .95rem; }
 .field { display: grid; gap: .35rem; min-width: 0; font-size: .9rem; font-weight: 650; }
 .field small { font-weight: 400; }
-input:not([type=checkbox]), textarea, select {
+input:not([type=checkbox], [type=radio]), textarea, select {
     width: 100%; min-width: 0; padding: .68rem .75rem; border: 1px solid #40504e; border-radius: .55rem;
     background: #111819; color: var(--text); font-weight: 400;
 }

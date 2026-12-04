@@ -187,13 +187,13 @@ Copy `.env.example` to `.env` to configure optional services. Set a persistent r
 
 ### Connect a camera
 
-In **Manage Camera**, enter a camera index such as `0` for a webcam connected to the server. For a network camera, add its stream to `INDSHIELD_CAMERA_SOURCES` and use its name in the camera form.
+In **Cameras**, enter a camera index such as `0` for a webcam connected to the server. For a network camera, first add its stream to `INDSHIELD_CAMERA_SOURCES`. Then choose its configured name, enter its IPv4 address and port, or paste the URL shown by the camera app.
 
 ```env
 INDSHIELD_CAMERA_SOURCES={"workshop":"http://192.168.1.100:8080/video"}
 ```
 
-For a previously saved host and port, use that same value as the mapping key. The configured URL stays on the server.
+If two configured streams share an IP address and port, select the camera by name. Stream paths and credentials stay on the server.
 
 ### Configure and evaluate detectors
 
