@@ -19,6 +19,9 @@ env
 .env
 venv
 .venv*/
+build/windows/
+dist/windows/
+instance/desktop-tools/
 Documentation
 
 

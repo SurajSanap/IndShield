@@ -9,13 +9,13 @@ from unittest.mock import Mock, patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 
-from app import Alert, Camera, Employee, app, db, persist_incident
+from app import Alert, Camera, DesktopCameraSource, Employee, app, db, persist_incident
 
 
 class CoreWorkflowsTest(unittest.TestCase):
     def setUp(self):
         app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False, CAMERA_SOURCES={},
-                          OPEN_REGISTRATION=True, GEMINI_API_KEY="")
+                          OPEN_REGISTRATION=True, GEMINI_API_KEY="", DESKTOP_MODE=False)
         with app.app_context():
             db.create_all()
         self.addCleanup(self.reset_db)
@@ -31,8 +31,8 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         return re.search(r'name="_csrf" value="([^"]+)"', page.text).group(1)
 
-    def post(self, action, form, **data):
-        return self.client.post(action, data={"_csrf": self.token(form), **data})
+    def post(self, route, form, **data):
+        return self.client.post(route, data={"_csrf": self.token(form), **data})
 
     def sign_in(self, name="operator"):
         email = f"{name}@example.com"
@@ -54,6 +54,41 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertEqual(self.client.post("/delete_camera/1").status_code, 400)
         self.assertEqual(self.post("/delete_camera/1", "/manage_camera").status_code, 302)
         self.assertNotIn("video_feed/0", self.client.get("/dashboard").text)
+
+    def test_desktop_first_run_tests_and_saves_one_camera(self):
+        app.config["DESKTOP_MODE"] = True
+        self.assertEqual(self.client.get("/").location, "/register")
+        self.sign_in()
+        self.assertEqual(self.client.get("/register").location, "/login")
+        self.assertEqual(self.client.get("/dashboard").location, "/desktop/camera")
+        self.assertEqual(self.client.get("/manage_camera").location, "/desktop/camera")
+        stream = "http://192.168.1.40:8080/video"
+        with patch("models.desktop_camera.read_preview", return_value="640 × 480") as preview:
+            tested = self.post("/desktop/camera", "/desktop/camera", source=stream, action="test")
+            self.assertIn("Camera connected", tested.text)
+            with app.app_context():
+                self.assertEqual(Camera.query.count(), 0)
+            saved = self.post("/desktop/camera", "/desktop/camera", source=stream, action="save", fire="on")
+            self.assertEqual(saved.location, "/dashboard")
+            preview.assert_called_with(stream)
+            self.assertIn("video_feed/Network%20camera", self.client.get("/dashboard").text)
+            saved = self.post("/desktop/camera", "/desktop/camera", source="0", action="save")
+            self.assertEqual(saved.location, "/dashboard")
+        with app.app_context():
+            self.assertEqual(Camera.query.one().Cam_id, "0")
+            self.assertEqual(DesktopCameraSource.query.count(), 0)
+
+    def test_desktop_blocks_unavailable_and_nonlocal_sources(self):
+        app.config["DESKTOP_MODE"] = True
+        self.sign_in()
+        with patch("models.desktop_camera.read_preview", return_value=None) as preview:
+            invalid = self.post("/desktop/camera", "/desktop/camera", source="http://8.8.8.8/video", action="save")
+            self.assertEqual(invalid.status_code, 422)
+            preview.assert_not_called()
+            unavailable = self.post("/desktop/camera", "/desktop/camera", source="0", action="save")
+            self.assertEqual(unavailable.status_code, 422)
+        with app.app_context():
+            self.assertEqual(Camera.query.count(), 0)
 
     def test_configured_ip_saves_and_reuses_the_camera_alias(self):
         self.sign_in()

@@ -12,7 +12,7 @@
             <label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>
             <button class="btn btn-primary" type="submit">Sign in <span aria-hidden="true">↗</span></button>
         </form>
-        {% if config.OPEN_REGISTRATION %}<p>New to IndShield? <a href="{{ url_for('register') }}">Create an account</a></p>{% endif %}
+        {% if registration_open() %}<p>New to IndShield? <a href="{{ url_for('register') }}">Create an account</a></p>{% endif %}
     </section>
 </div>
 {% endblock %}

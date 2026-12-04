@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "workspace_parts.html" import csrf %}
+{% set workspace = true %}
+{% set page_name = "Camera setup" %}
+{% block title %}Camera setup · IndShield{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>Camera setup</h1><p>Connect a webcam or an IP camera on this network.</p></div>
+    {% if editing %}<a class="btn" href="{{ url_for('dash_page') }}">Open dashboard</a>{% endif %}
+</header>
+<section class="panel">
+    <form class="form-stack" method="post">
+        {{ csrf() }}
+        <label class="field">
+            Camera source
+            <input type="text" name="source" value="{{ value }}" maxlength="2048" required
+                   autocomplete="off" spellcheck="false" placeholder="0 or http://192.168.1.40:8080/video">
+            <small>Use 0 for the default webcam, or enter the complete stream URL from your camera.</small>
+        </label>
+        {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+        {% if resolution %}<p class="notice" role="status">Camera connected. Received a {{ resolution }} frame.</p>{% endif %}
+        <fieldset>
+            <legend>Safety checks</legend>
+            <label class="check"><input type="checkbox" name="fire" {% if checked.fire %}checked{% endif %}> Fire detection</label>
+            <label class="check"><input type="checkbox" name="gear" {% if checked.gear %}checked{% endif %}> PPE detection</label>
+            <label class="check"><input type="checkbox" name="zone" {% if checked.zone %}checked{% endif %}> Person detection in the restricted zone</label>
+        </fieldset>
+        <div class="actions">
+            <button class="btn" type="submit" name="action" value="test">Test camera</button>
+            <button class="btn btn-primary" type="submit" name="action" value="save">Save and open dashboard</button>
+        </div>
+    </form>
+</section>
+{% endblock %}
