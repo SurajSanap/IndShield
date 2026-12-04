@@ -1,0 +1,50 @@
+.source-method {
+    padding: 0;
+    border: 0;
+}
+
+.source-method legend {
+    padding: 0;
+    margin-bottom: .35rem;
+}
+
+.source-switch {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .24rem;
+    padding: .24rem;
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    background: #111819;
+}
+
+.source-switch label { cursor: pointer; }
+.source-switch label span {
+    display: grid;
+    min-height: 2.55rem;
+    place-items: center;
+    padding: .38rem;
+    border: 1px solid transparent;
+    border-radius: .5rem;
+    color: var(--muted);
+    font-size: .85rem;
+    font-weight: 650;
+    line-height: 1.2;
+    text-align: center;
+    transition: color .2s ease, background .2s ease, border-color .2s ease;
+}
+
+.source-switch label:hover span { background: var(--surface); color: var(--text); }
+.source-switch input:checked + span { border-color: #345044; background: var(--green-soft); color: var(--green); }
+.source-switch input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+.camera-ip-fields, .camera-source-picks { display: grid; gap: .55rem; }
+.camera-ip-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 7rem); gap: .65rem; }
+.camera-ip-row input, [data-camera-settings] input[name="Cam_id"] { font-size: 1rem; }
+.camera-ip-row input, .camera-source-pick small { font-variant-numeric: tabular-nums; }
+.camera-source-pick { min-height: 2.35rem; padding: .4rem .65rem; flex-wrap: wrap; justify-content: flex-start; }
+.camera-source-pick small { font-size: .76rem; font-weight: 500; }
+.camera-check-settings { border: 1px solid var(--line); border-radius: .6rem; }
+.camera-check-settings summary { padding: .65rem .75rem; font-size: .9rem; font-weight: 650; cursor: pointer; }
+.camera-check-settings summary::marker { color: var(--green); }
+.camera-check-settings summary small { margin-left: .4rem; font-weight: 400; }
+.camera-check-settings fieldset { padding-top: 0; border: 0; }

@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 
-from app import Alert, Employee, app, db, persist_incident
+from app import Alert, Camera, Employee, app, db, persist_incident
 
 
 class CoreWorkflowsTest(unittest.TestCase):
@@ -54,6 +54,43 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertEqual(self.client.post("/delete_camera/1").status_code, 400)
         self.assertEqual(self.post("/delete_camera/1", "/manage_camera").status_code, 302)
         self.assertNotIn("video_feed/0", self.client.get("/dashboard").text)
+
+    def test_configured_ip_saves_and_reuses_the_camera_alias(self):
+        self.sign_in()
+        app.config["CAMERA_SOURCES"] = {"phone": "http://camera-user:camera-password@192.0.2.5:8080/private-stream"}
+        page = self.client.get("/manage_camera")
+        self.assertIn('value="192.0.2.5"', page.text)
+        self.assertNotIn("camera-password", page.text)
+        self.assertNotIn("private-stream", page.text)
+        response = self.post("/get_cam_details", "/manage_camera", source_kind="ip", source_ip="192.0.2.5",
+                             source_port="8080", fire="on")
+        self.assertEqual(response.location, "/manage_camera")
+        response = self.post("/get_cam_details", "/manage_camera", Cam_id="192.0.2.5:8080")
+        self.assertEqual(response.location, "/manage_camera")
+        with app.app_context():
+            camera = Camera.query.one()
+            self.assertEqual(camera.Cam_id, "phone")
+            self.assertFalse(camera.fire_detection)
+
+    def test_unconfigured_or_ambiguous_ips_keep_the_form_values(self):
+        self.sign_in()
+        app.config["CAMERA_SOURCES"] = {"first": "http://192.0.2.5:8080/first",
+                                        "second": "http://192.0.2.5:8080/second"}
+        for address, port, message in [
+            ("192.0.2.6", "8080", "not configured"),
+            ("192.0.2.5", "8080", "More than one stream"),
+            ("192.0.2.5", "65536", "port from 1 to 65535"),
+        ]:
+            with self.subTest(address=address, port=port):
+                response = self.post("/get_cam_details", "/manage_camera", source_kind="ip", source_ip=address,
+                                     source_port=port, fire="on")
+                self.assertEqual(response.status_code, 422)
+                self.assertIn(message, response.text)
+                self.assertIn(f'value="{address}"', response.text)
+                self.assertIn(f'value="{port}"', response.text)
+                self.assertIn('name="fire" checked', response.text)
+        with app.app_context():
+            self.assertEqual(Camera.query.count(), 0)
 
     def test_public_complaint_intake_and_private_attachment(self):
         self.sign_in()
