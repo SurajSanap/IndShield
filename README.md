@@ -1,6 +1,6 @@
-<h1 align="center"> IndShield: </h1>
+<h1 id="top" align="center">IndShield</h1>
 
-<h3 align="center"> Cutting-Edge Web App for Enhanced Industrial Safety </h3>
+<h3 align="center">Industrial safety monitoring</h3>
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
@@ -8,12 +8,11 @@
 
 - <a href="#overview"> Overview </a>
 - <a href="#project-insights"> Project Insights </a>
-- <a href="#demo"> Video Link </a>
+- <a href="#demo"> Project Demo </a>
 - <a href="#screenshots"> Screenshots </a>
 - <a href="#key-features">Key Features</a>
-- <a href="#benefits"> Benefits : </a>
 - <a href="#file-structure"> File Structure </a>
-- <a href="#working"> Working </a>
+- <a href="#working"> How It Works </a>
 - <a href="#setup-instructions"> Setup Instructions </a>
 - <a href="#featured-in"> Featured In: </a>
 - <a href="#acknowledgments">Acknowledgments</a>
@@ -33,7 +32,7 @@
 
 <h2 id="overview">🔍 Overview</h2>
 
-> **IndShield** is a web application designed to revolutionize industrial safety protocols by leveraging advanced technologies. It empowers organizations to create a safer and more secure work environment for personnel and equipment.
+**IndShield** is a web app for monitoring workplace cameras, reviewing recorded safety incidents, and collecting reports. Operators can manage local webcams and network streams, choose which safety checks run on each camera, and inspect video for subtle equipment movement.
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
@@ -72,9 +71,9 @@
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-<h2 id="demo">🚀 Video Link </h2>
+<h2 id="demo">🚀 Project Demo</h2>
 
-👉 [![**IndShield**](https://img.shields.io/badge/View-Video%20Link-orange?style=for-the-badge)](https://youtu.be/SjtId9NcNLU)
+[Watch the original project demo](https://youtu.be/SjtId9NcNLU).
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
@@ -89,15 +88,25 @@
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-<h2 id="screenshots"> 📸 Screenshots </h2>
+<h2 id="screenshots">📸 Screenshots</h2>
 
-![Screenshot 2025-04-03 190612](https://github.com/user-attachments/assets/5a2f2283-89f7-46e3-82b0-b29c6814f5b2)
+These screenshots show the current interface with sample camera data.
 
-![Arc drawio (1)](https://github.com/user-attachments/assets/7da268e0-16f0-4a81-9275-78a32ad37916)
+### Live camera dashboard
+
+![IndShield live dashboard with a large camera feed and camera selection, pause, and full-screen controls above it](docs/screenshots/live-dashboard.jpg)
+
+### Welcome tour
+
+![The IndShield welcome tour with cards for live cameras, safety checks, and incident review over the factory-floor photo](docs/screenshots/welcome-tour.jpg)
+
+### IP camera setup
+
+<img src="docs/screenshots/camera-setup.jpg" width="390" alt="IndShield mobile camera setup with a configured camera suggestion, separate IPv4 and port fields, and optional safety checks">
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-![GSSoC Logo](/IndShield/static/img/gssoc%20logo.png)
+![GSSoC Logo](static/img/gssoc%20logo.png)
 
 🌟 **Exciting News...**
 
@@ -116,43 +125,31 @@
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-<h2 id="key-features"> Key Features: </h2>
+<h2 id="key-features">Key Features</h2>
 
-* **Motion Amplification:** Identifies subtle equipment movements often invisible to the naked eye, enabling proactive maintenance and preventing unexpected breakdowns.
-* **Emergency Alert System:** Allows individuals to signal for help by making a specific gesture (L pose) in front of a camera, ensuring prompt assistance in emergency situations.
-* **Restricted Zone Enforcement:** Utilizes live CCTV feeds and object detection to identify unauthorized access to restricted areas, facilitating timely intervention and enforcing safety protocols.
-* **Fire and Safety Gear Detection:** Employs machine learning algorithms to identify safety gear worn by personnel and detect potential fire risks in real-time, upholding the highest standards of safety and compliance.
-
-<img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
-
-<h2 id="benefits"> Benefits: </h2>
-
-* **Early detection of potential issues** minimizes downtime and prevents costly emergency repairs.
-* **Enhanced maintenance** allows for targeted repairs and optimization of equipment performance.
-* **Reduced risk of accidents and injuries** by ensuring adherence to safety protocols.
-* **Improved response times** to emergencies through the use of the alert system.
+- **Live cameras.** Start a saved feed automatically when the dashboard opens. Switch cameras, pause the stream, or open it full screen where supported.
+- **Safety checks.** Enable fire, personal protective equipment (PPE), restricted zone, and emergency pose detection per camera.
+- **Incident review.** View saved alert snapshots and review or export the last seven calendar days of incident counts.
+- **Workplace reports.** Share a public intake form with your organization and review submissions in your workspace.
+- **Motion analysis.** Upload an MP4 to amplify subtle motion and download the processed AVI.
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-<h2 id="file-structure"> File Structure </h2>
+<h2 id="file-structure">File Structure</h2>
 
-* **`_pycache_`:** This folder is automatically generated by Python and stores compiled bytecode for faster program execution. You don't need to modify its contents. 
-* **`app.py`:** This is the core Python script containing the application logic. It defines routes, handles user interactions, and interacts with other components.
-* **`instance`:** This folder is typically used for storing runtime data or configuration specific to a particular instance of the application. 
-* **`models`:** This folder contains yolov8 models for detection.
-* **`requirements.txt`:** This text file lists the external Python libraries required for the application to run. Dependencies like Flask, SQLAlchemy, OpenCV, and YOLOv8 are likely specified here. 
-* **`static`:** This folder stores static assets used by the application, such as images, CSS stylesheets, and JavaScript code. These files are typically served directly by the web server without involving server-side processing.
-* **`templates`:** This folder contains HTML templates used to dynamically generate web pages. The application likely uses a templating engine like Jinja2 to render these templates with data retrieved from the database or user input.
+- `app.py` contains Flask routes, database models, and incident storage.
+- `config.yaml` configures detector checkpoints, confidence thresholds, and restricted zones.
+- `models/` contains vision processing code, bundled checkpoints, and the benchmark command.
+- `instance/` stores the local SQLite database, processed videos, and optional model checkpoints.
+- `templates/` and `static/` contain the Jinja templates, styles, scripts, and UI assets.
+- `tests/` covers detector behavior and app workflows.
+- `requirements.txt` lists the Python dependencies.
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
-<h2 id="working"> Working </h2>
+<h2 id="working">How It Works</h2>
 
-* **Backend:** Flask, a lightweight web framework in Python, is likely used to handle user requests, interact with the database, and manage application logic.
-* **Database:** SQLAlchemy, an object-relational mapper (ORM), simplifies interaction with the database by providing an object-oriented interface.
-* **Machine Learning:** YOLOv8, a real-time object detection model, is likely employed for features like restricted zone enforcement, fire detection, and potentially gear detection.
-* **MediaPipe:** This open-source framework might be used for pose estimation in the emergency alert system.
-* **OpenCV:** This open-source computer vision library is likely used for image and video processing tasks like frame capturing, object detection bounding boxes, and motion amplification.
+Flask and Flask-SQLAlchemy serve the workspace and store account data in SQLite by default. OpenCV captures camera frames on the server and Flask streams them to the browser as MJPEG. When a feed is open, IndShield runs its enabled Ultralytics detectors, draws annotations, and records confirmed incidents with a snapshot. The optional YOLO26 pose model handles emergency gestures.
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
@@ -185,15 +182,19 @@ Open `http://127.0.0.1:5000` and create an account. Flask stores user, camera, a
 
 Copy `.env.example` to `.env` to configure optional services. Set a persistent random `FLASK_SECRET_KEY` to keep sessions across restarts and workers. Set `SESSION_COOKIE_SECURE=1` when serving exclusively over HTTPS. Create the initial operator accounts and set `INDSHIELD_OPEN_REGISTRATION=0` before exposing a workspace that has access to cameras.
 
+After signing in, the first dashboard visit shows a short welcome tour. Select **Open dashboard** to go directly to the live preview or wait for the countdown. With reduced motion enabled, the tour waits for you to continue.
+
 ### Connect a camera
 
-In **Cameras**, enter a camera index such as `0` for a webcam connected to the server. For a network camera, first add its stream to `INDSHIELD_CAMERA_SOURCES`. Then choose its configured name, enter its IPv4 address and port, or paste the URL shown by the camera app.
+In **Cameras**, enter a camera index such as `0` for a webcam connected to the server.
+
+For a network camera, add its complete stream URL to `INDSHIELD_CAMERA_SOURCES` in `.env`. Replace the sample address with your camera's stream address, then restart IndShield.
 
 ```env
-INDSHIELD_CAMERA_SOURCES={"workshop":"http://192.168.1.100:8080/video"}
+INDSHIELD_CAMERA_SOURCES='{"Workshop":"http://192.0.2.42:8080/video"}'
 ```
 
-If two configured streams share an IP address and port, select the camera by name. Stream paths and credentials stay on the server.
+In **Cameras**, choose the configured camera from the suggestions, or select **IP address** and type the address and port. The form adds dots as you type and fills both fields when you paste a camera URL with a port. Save the camera and open **Overview** to watch it. If two streams share an IP address and port, select the camera by name. Stream paths and credentials stay on the server.
 
 ### Configure and evaluate detectors
 
@@ -211,7 +212,7 @@ Restricted zone monitoring covers the entire camera frame by default. For a smal
 
 ```yaml
 people_regions:
-  workshop: [[0.15, 0.55], [0.85, 0.55], [0.95, 0.95], [0.05, 0.95]]
+  Workshop: [[0.15, 0.55], [0.85, 0.55], [0.95, 0.95], [0.05, 0.95]]
 ```
 
 Benchmark replacement checkpoints on the same hardware and clip. Include `--data path/to/dataset.yaml --split test` for mAP, precision, and recall on a held-out labeled split with class IDs matching the checkpoints. The bundled demo clip can measure inference latency.
