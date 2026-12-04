@@ -1,67 +1,80 @@
 import os
-import cv2
 import base64
+import json
+import secrets
+import tempfile
 import threading
 import logging
+from functools import lru_cache
 from datetime import datetime, timedelta
-from flask import Flask, render_template, Response, request, redirect, flash, jsonify, session
+from pathlib import Path
+from uuid import UUID, uuid4
+from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template,
+                   request, send_file, session, url_for)
 import requests
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
-from werkzeug.utils import secure_filename
+from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
-from playsound import playsound
 from dotenv import load_dotenv
-from twilio.rest import Client
 
-# Load environment variables
-load_dotenv()
+load_dotenv(Path(__file__).with_name(".env"))
+logging.basicConfig(level=logging.INFO)
 
-# Logging configuration
-logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("app.log"),
-        logging.FileHandler("error.log"),
-        logging.StreamHandler()
-    ]
-)
-
-# Twilio client setup 
-account_sid = os.getenv('TWILIO_ACCOUNT_SID')
-auth_token = os.getenv('TWILIO_AUTH_TOKEN')
-client = Client(account_sid, auth_token)
-
-# Import detection models
-from models.r_zone import people_detection
-from models.fire_detection import fire_detection
-from models.gear_detection import gear_detection
-from models.pose_detection import PoseEmergencyDetector
-from models.motion_amp import amp
-# from models.face_auth import generate_frames
-
-# Flask app configuration
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.getenv('FLASK_SECRET_KEY') or 'indshield_fallback_secret_key_2025'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///user.db'
-app.config["SQLALCHEMY_BINDS"] = {
-    "complaint": "sqlite:///complaint.db",
-    "cams": "sqlite:///cams.db",
-    "alerts": "sqlite:///alerts.db"
-}
-app.config['UPLOAD_FOLDER'] = 'uploads'  
-ALLOWED_EXTENSIONS = {"mp4"}  
+app.config.update(
+    SECRET_KEY=os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32),
+    SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///user.db"),
+    UPLOAD_FOLDER=Path(app.instance_path) / "videos",
+    MAX_CONTENT_LENGTH=100 * 1024 * 1024,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE") == "1",
+    CAMERA_SOURCES=json.loads(os.getenv("INDSHIELD_CAMERA_SOURCES", "{}")),
+)
 
 db = SQLAlchemy(app)
 migrate = Migrate(app, db)
 login_manager = LoginManager(app)
+login_manager.login_view = "login"
 
-# User loader for Flask-Login
+
+@app.cli.command("init-db")
+def init_db():
+    """Create missing tables in the configured database."""
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    db.create_all()
+
+
+@app.template_global()
+def csrf_token():
+    if "_csrf" not in session:
+        session["_csrf"] = secrets.token_urlsafe(32)
+    return session["_csrf"]
+
+
+@app.before_request
+def check_csrf():
+    if request.method != "POST" or request.endpoint in {
+        "chatbot_api", "test_gemini_api", "chat_with_gemini", "debug_gemini",
+    }:
+        return
+    expected = session.get("_csrf")
+    submitted = request.headers.get("X-CSRF-Token") or request.form.get("_csrf", "")
+    if not expected or not secrets.compare_digest(expected.encode(), submitted.encode()):
+        abort(400, description="Refresh the page and submit the form again.")
+
+
+@app.errorhandler(413)
+def upload_too_large(_error):
+    return "File exceeds the 100 MB request limit.", 413
+
+
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    if user_id.isdecimal():
+        return db.session.get(User, int(user_id))
+    return None
 
 # Database models
 class User(UserMixin, db.Model):
@@ -97,36 +110,24 @@ class complaint(db.Model):
     file_data = db.Column(db.LargeBinary)
 
 
-# Initialize detection models 
-r_zone = people_detection({
-    'people_model': "models/yolov8n.pt",
-    'people_confidence': 0.45,
-    'people_region': None
-})
-fire_det = fire_detection({
-    'fire_model': "models/fire.pt",
-    'fire_confidence': 0.60
-})
+@lru_cache
+def get_detectors():
+    if "YOLO_CONFIG_DIR" not in os.environ:
+        directory = Path(app.instance_path) / "ultralytics"
+        directory.mkdir(parents=True, exist_ok=True)
+        os.environ["YOLO_CONFIG_DIR"] = str(directory)
+    from models.r_zone import people_detection
+    from models.fire_detection import fire_detection
+    from models.gear_detection import gear_detection
+    from models.pose_detection import PoseEmergencyDetector
 
-gear_det = gear_detection({
-    'gear_model': "models/gear.pt",
-    'gear_confidence': 0.45
-})
+    return people_detection(), fire_detection(), gear_detection(), PoseEmergencyDetector()
 
-pose_detector = PoseEmergencyDetector()
 
-# Helper function to check file extensions
-def allowed_file(filename):
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
-
-# Play alert sound
-def play_alert_sound():
-    try:
-        for _ in range(3):
-            playsound(os.path.join('static', 'sounds', 'alert.mp3'))
-        logging.info("Alert sound played successfully.")
-    except Exception as e:
-        logging.error(f"Error playing alert sound: {str(e)}")
+def camera_source(camera_id):
+    if camera_id.isascii() and camera_id.isdecimal() and len(camera_id) <= 2:
+        return int(camera_id)
+    return app.config["CAMERA_SOURCES"].get(camera_id)
 
 # Routes
 @app.route('/')
@@ -144,132 +145,140 @@ def register_page():
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        email = request.form['email']
-        password_input = request.form['password']
-
-        if not email or not password_input:
-            flash('Email or Password Missing!!')
-            return redirect('/login')
-
-        user = User.query.filter_by(email=email).first()
-        if user and check_password_hash(user.password, password_input):
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        user = User.query.filter(db.func.lower(User.email) == email).first() if email else None
+        if user and len(password) <= 256 and check_password_hash(user.password, password):
+            session.clear()
             login_user(user)
-            logging.info(f"User {user.username} logged in successfully.")
-            return redirect('/dashboard')
-        else:
-            flash('Invalid email or password')
-            logging.warning("Invalid login attempt.")
-            return redirect('/login')
+            return redirect(url_for("dash_page"))
+        flash("Invalid email or password.", "error")
+        return redirect(url_for("login"))
 
     return render_template('login.html')
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
-        username = request.form['name']
-        email = request.form['email']
-        password_input = request.form['password']
+        username = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        if not (1 <= len(username) <= 100 and 3 <= len(email) <= 100 and "@" in email
+                and 8 <= len(password) <= 256):
+            flash("Enter a name, a valid email, and a password with at least 8 characters.", "error")
+            return redirect(url_for("register"))
 
-        existing_user = User.query.filter((User.username == username) | (User.email == email)).first()
+        existing_user = User.query.filter((User.username == username) | (db.func.lower(User.email) == email)).first()
         if existing_user:
             flash('Username or email already exists.')
-            logging.warning("Attempted registration with existing username or email.")
-            return redirect('/register')
+            return redirect(url_for("register"))
 
-        hashed_password = generate_password_hash(password_input)
-        new_user = User(username=username, email=email, password=hashed_password)
-        db.session.add(new_user)
-        db.session.commit()
+        db.session.add(User(username=username, email=email, password=generate_password_hash(password)))
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash("Username or email already exists.", "error")
+            return redirect(url_for("register"))
 
         flash('User registered successfully! Please log in.')
-        logging.info(f"New user {username} registered successfully.")
-        return redirect('/login')
+        return redirect(url_for("login"))
 
     return render_template('register.html')
 
 @app.route('/upload')
+@login_required
 def upload():
-    return render_template('VideoUpload.html')
+    return render_template("VideoUpload.html", result=session.get("video_result"))
 
 @app.route('/upload_file', methods=['POST'])
+@login_required
 def upload_file():
-    if 'file' not in request.files:
-        flash("No file part")
-        logging.warning("File upload attempted with no file part.")
-        return redirect("/upload")
-    file = request.files['file']
-    if file.filename == '':
-        flash('No File Selected')
-        logging.warning("File upload attempted with no file selected.")
-        return redirect("/upload")
-    if file and allowed_file(file.filename):
-        try:
-            filename = secure_filename(file.filename)
-            upload_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-            file.save(upload_path)
+    from models.motion_amp import amp
 
-            in_path = upload_path
-            out_path = os.path.join("static", "outs", "output.avi")
-            if os.path.exists(out_path):
-                os.remove(out_path)
-            amp(in_path=in_path, out_path=out_path, alpha=2.5, beta=0.5, m=3)
-            os.remove(in_path)
+    video = request.files.get("file")
+    if not video or Path(video.filename).suffix.lower() != ".mp4":
+        flash("Choose an MP4 video.", "error")
+        return redirect(url_for("upload"))
 
-            flash(f"Your processed video is available <a href='/{out_path}' target='_blank'>here</a>")
-            logging.info(f"File {filename} processed successfully.")
-            return redirect("/upload")
-        except Exception as e:
-            logging.error(f"Error during file processing: {str(e)}")
-            flash("Error processing file.")
-            return redirect("/upload")
+    folder = Path(app.config["UPLOAD_FOLDER"]) / str(current_user.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    result_id = uuid4()
+    try:
+        with tempfile.TemporaryDirectory(dir=folder) as work:
+            source = Path(work) / "source.mp4"
+            output = Path(work) / "amplified.avi"
+            video.save(source)
+            amp(str(source), str(output), alpha=2.5, beta=0.5, m=3)
+            output.replace(folder / f"{result_id}.avi")
+    except (ValueError, OSError):
+        app.logger.warning("Motion amplification failed", exc_info=True)
+        flash("This video could not be processed. Choose a playable MP4.", "error")
     else:
-        flash("File in wrong format!")
-        logging.warning("File upload attempted with wrong format.")
-        return redirect("/upload")
+        previous = session.get("video_result")
+        session["video_result"] = str(result_id)
+        if previous:
+            (folder / f"{UUID(previous)}.avi").unlink(missing_ok=True)
+        flash("Your amplified video is ready to download.", "success")
+    return redirect(url_for("upload"))
 
-@app.route('/<int:id>/submit_complaint_submited', methods=['GET', 'POST'])
+
+@app.route("/videos/<uuid:result_id>")
+@login_required
+def download_video(result_id):
+    output = Path(app.config["UPLOAD_FOLDER"]) / str(current_user.id) / f"{result_id}.avi"
+    if not output.is_file():
+        abort(404)
+    return send_file(output, as_attachment=True, download_name="indshield-amplified.avi", max_age=0)
+
+
+@app.route('/<int:id>/submit_complaint_submited', methods=['POST'])
 def submit_complaint_submited(id):
-    if request.method == 'POST':
-        full_name = request.form['fullName']
-        email = request.form['email']
-        alert_type = request.form['alertType']
-        description = request.form['description']
-        file_data = request.files['file'].read() if 'file' in request.files else None
-
-        try:
-            complaint_submited = complaint(full_name=full_name, email=email, alert_type=alert_type, description=description,
-                                  file_data=file_data, user_id=id)
-            db.session.add(complaint_submited)
-            db.session.commit()
-            logging.info(f"complaint submitted successfully by user ID {id}.")
-            flash("Your complaint_submited has been recorded. We'll get back to you soon.")
-            return redirect(f'/complaint/{id}')
-        except Exception as e:
-            logging.error(f"Error submitting complaint_submited for user ID {id}: {str(e)}")
-            flash("Error recording complaint_submited.")
-            return redirect(f'/complaint/{id}')
+    db.get_or_404(User, id)
+    full_name = request.form.get("fullName", "").strip()
+    email = request.form.get("email", "").strip()
+    alert_type = request.form.get("alertType", "")
+    description = request.form.get("description", "").strip()
+    attachment = request.files.get("file")
+    attachment_limit = 5 * 1024 * 1024
+    file_data = attachment.read(attachment_limit + 1) if attachment else None
+    if (not 1 <= len(full_name) <= 100 or not 3 <= len(email) <= 100 or "@" not in email
+            or not 1 <= len(description) <= 5000
+            or alert_type not in {"Report an Alert", "Normal complaint", "Harassment reporting"}):
+        flash("Fill in your name, email, category, and description.", "error")
+    elif file_data and len(file_data) > attachment_limit:
+        flash("Attachments must be 5 MB or smaller.", "error")
+    else:
+        db.session.add(complaint(full_name=full_name, email=email, alert_type=alert_type,
+                                 description=description, file_data=file_data, user_id=id))
+        db.session.commit()
+        flash("Your complaint has been recorded.", "success")
+    return redirect(url_for("complaint_form", id=id))
 
 @app.route('/fire-detected', methods=['POST'])
+@login_required
 def fire_detected():
-    try:
-        send_alert_message()
-        threading.Thread(target=play_alert_sound).start()
-        logging.info("Fire alert triggered.")
-        return jsonify({"message": "Fire alert triggered successfully!"}), 200
-    except Exception as e:
-        logging.error(f"Error triggering fire alert: {str(e)}")
-        return jsonify({"error": str(e)}), 500
+    db.session.add(Alert(user_id=current_user.id, date_time=datetime.now(), alert_type="Manual fire report"))
+    db.session.commit()
+    return jsonify(message="Fire report saved."), 201
 
 def send_alert_message():
+    settings = [os.getenv(name) for name in (
+        "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER", "ADMIN_PHONE_NUMBER",
+    )]
+    if not all(settings):
+        return
+    from twilio.rest import Client
+
+    account_sid, auth_token, sender, recipient = settings
     try:
-        message = client.messages.create(
+        Client(account_sid, auth_token).messages.create(
             body="Fire detected! Please take immediate action.",
-            from_=os.getenv('TWILIO_PHONE_NUMBER'),
-            to=os.getenv('ADMIN_PHONE_NUMBER')
+            from_=sender,
+            to=recipient,
         )
-        logging.info(f"SMS sent successfully. Message SID: {message.sid}")
-    except Exception as e:
-        logging.error(f"Error sending SMS: {str(e)}")
+    except Exception:
+        app.logger.warning("Fire SMS delivery failed.")
 
 @app.route('/dashboard')
 @login_required
@@ -287,7 +296,10 @@ def manage_cam_page():
 @app.route('/get_cam_details', methods=['POST'])
 @login_required
 def getting_cam_details():
-    camid = request.form.get('Cam_id')
+    camid = request.form.get("Cam_id", "").strip()
+    if not camid or len(camid) > 100 or camera_source(camid) is None:
+        flash("Enter a local camera index (0–99) or a configured camera name.", "error")
+        return redirect(url_for("manage_cam_page"))
     fire_bool = "fire" in request.form
     pose_bool = "pose_alert" in request.form
     r_bool = "R_zone" in request.form
@@ -305,9 +317,11 @@ def getting_cam_details():
                             pose_alert=pose_bool, restricted_zone=r_bool, safety_gear_detection=s_gear_bool)
         db.session.add(camera)
         db.session.commit()
-        logging.info(f"Camera details updated for user ID {current_user.id}.")
+        flash("Camera settings saved.", "success")
     except Exception as e:
+        db.session.rollback()
         logging.error(f"Error updating camera details for user ID {current_user.id}: {str(e)}")
+        flash("Camera settings could not be saved.", "error")
     return redirect("/manage_camera")
 
 @app.route('/notifications')
@@ -315,11 +329,10 @@ def getting_cam_details():
 def notifications():
     try:
         alerts = Alert.query.filter_by(user_id=current_user.id).order_by(Alert.date_time.desc()).all()
-        for alert in alerts:
-            if alert.frame_snapshot:
-                alert.frame_snapshot = base64.b64encode(alert.frame_snapshot).decode('utf-8')
+        snapshots = {alert.id: base64.b64encode(alert.frame_snapshot).decode("ascii")
+                     for alert in alerts if alert.frame_snapshot}
         logging.info(f"Notifications accessed by user {current_user.username}.")
-        return render_template('notifications.html', alerts=alerts)
+        return render_template('notifications.html', alerts=alerts, snapshots=snapshots)
     except Exception as e:
         logging.error(f"Error loading notifications: {str(e)}")
         flash("Error loading notifications.")
@@ -329,114 +342,76 @@ def notifications():
 @app.route('/complaints')
 @login_required
 def complaint_page():
-    complaints = complaint.query.filter_by(user_id=current_user.id).all()
-    for complaint_submited in complaints:
-        if complaint_submited.file_data:
-            complaint_submited.file_data = base64.b64encode(complaint_submited.file_data).decode('utf-8')
-    logging.info(f"Complaints accessed by user {current_user.username}.")
+    complaints = complaint.query.filter_by(user_id=current_user.id).order_by(complaint.id.desc()).all()
     return render_template('complaints.html', complaints=complaints, user=current_user)
 
 
 @app.route('/complaint/<int:id>')
 def complaint_form(id):
-    user = User.query.filter_by(id=id).first()
-    logging.info(f"complaint form accessed for user ID {id}.")
+    user = db.get_or_404(User, id)
     return render_template("complaint_form.html", username=user.username, id=user.id)
 
-@app.route('/delete/<int:id>')
+
+@app.route("/complaints/<int:id>/attachment")
+@login_required
+def complaint_attachment(id):
+    from io import BytesIO
+
+    entry = complaint.query.filter_by(id=id, user_id=current_user.id).first_or_404()
+    if not entry.file_data:
+        abort(404)
+    return send_file(BytesIO(entry.file_data), mimetype="application/octet-stream", as_attachment=True,
+                     download_name=f"complaint-{id}-attachment", max_age=0)
+
+
+def delete_owned(model, item_id, return_endpoint, message):
+    item = model.query.filter_by(id=item_id, user_id=current_user.id).first_or_404()
+    db.session.delete(item)
+    db.session.commit()
+    flash(message, "success")
+    return redirect(url_for(return_endpoint))
+
+
+@app.route('/delete/<int:id>', methods=['POST'])
 @login_required
 def delete(id):
-    try:
-        complaint_submited = complaint.query.filter_by(id=id, user_id=current_user.id).first()
-        if complaint_submited:
-            db.session.delete(complaint_submited)
-            db.session.commit()
-            flash('complaint deleted successfully!', 'success')
-            logging.info(f"complaint with ID {id} deleted by user {current_user.username}.")
-        else:
-            flash('complaint not found or unauthorized access!', 'error')
-            logging.warning(f"Unauthorized delete attempt for complaint ID {id} by user {current_user.username}.")
-    except Exception as e:
-        logging.error(f"Error deleting complaint with ID {id}: {str(e)}")
-        flash('An error occurred while deleting the complaint!', 'error')
-    return redirect("/complaints")
+    return delete_owned(complaint, id, "complaint_page", "Complaint deleted.")
 
-@app.route('/delete_notification/<int:id>')
+
+@app.route('/delete_notification/<int:id>', methods=['POST'])
 @login_required
 def delete_notification(id):
-    try:
-        alert = Alert.query.filter_by(id=id, user_id=current_user.id).first()
-        if alert:
-            db.session.delete(alert)
-            db.session.commit()
-            flash('Notification deleted successfully!', 'success')
-            logging.info(f"Notification with ID {id} deleted by user {current_user.username}.")
-        else:
-            flash('Notification not found or unauthorized access!', 'error')
-            logging.warning(f"Unauthorized delete attempt for notification ID {id} by user {current_user.username}.")
-    except Exception as e:
-        logging.error(f"Error deleting notification with ID {id}: {str(e)}")
-        flash('An error occurred while deleting the notification!', 'error')
-    return redirect("/notifications")
+    return delete_owned(Alert, id, "notifications", "Notification deleted.")
 
-@app.route('/delete_camera/<int:id>', methods=['GET', 'POST'])
+
+@app.route('/delete_camera/<int:id>', methods=['POST'])
 @login_required
 def delete_camera(id):
-    try:
-        camera = Camera.query.filter_by(id=id, user_id=current_user.id).first()
-        if camera:
-            db.session.delete(camera)
-            db.session.commit()
-            flash('Camera deleted successfully!', 'success')
-            logging.info(f"Camera with ID {id} deleted by user {current_user.username}.")
-        else:
-            flash('Camera not found or unauthorized access!', 'error')
-            logging.warning(f"Unauthorized delete attempt for camera ID {id} by user {current_user.username}.")
-    except Exception as e:
-        logging.error(f"Error deleting camera with ID {id}: {str(e)}")
-        flash('An error occurred while deleting the camera!', 'error')
-
-    # Keep only the last 2 flash messages
-    session["_flashes"] = session.get("_flashes", [])[-2:]
-
-    return redirect('/manage_camera')
+    return delete_owned(Camera, id, "manage_cam_page", "Camera deleted.")
 
 @app.route('/analytics')
 def analytics():
     return render_template('analytics.html')
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 @login_required
 def logout():
-    try:
-        logging.info(f"User {current_user.username} logged out.")
-        logout_user()
-    except Exception as e:
-        logging.error(f"Error during logout: {str(e)}")
-    return redirect('/')
+    logout_user()
+    session.pop("_csrf", None)
+    session.pop("video_result", None)
+    return redirect(url_for("index"))
 
 @app.route('/video_feed/<string:Cam_id>')
 @login_required
 def video_feed(Cam_id):
-    camera = Camera.query.filter_by(Cam_id=str(Cam_id), user_id=current_user.id).first()
-    if camera:
-        flag_r_zone = camera.restricted_zone
-        flag_pose_alert = camera.pose_alert
-        flag_fire = camera.fire_detection
-        flag_gear = camera.safety_gear_detection
-        region = camera.region
-
-        try:
-            logging.info(f"Video feed accessed for camera ID {Cam_id} by user {current_user.username}.")
-            return Response(process_frames(str(Cam_id), region, flag_r_zone, flag_pose_alert,
-                                           flag_fire, flag_gear, current_user.id),
-                            mimetype='multipart/x-mixed-replace; boundary=frame')
-        except Exception as e:
-            logging.error(f"Error accessing video feed for camera ID {Cam_id}: {str(e)}")
-            return f"Error occurred: {str(e)}"
-    else:
-        logging.warning(f"Camera ID {Cam_id} not found for user {current_user.username}.")
-        return "Camera details not found."
+    camera = Camera.query.filter_by(Cam_id=Cam_id, user_id=current_user.id).first_or_404()
+    source = camera_source(Cam_id)
+    if source is None:
+        abort(404)
+    return Response(process_frames(source, camera.region, camera.restricted_zone, camera.pose_alert,
+                                   camera.fire_detection, camera.safety_gear_detection, current_user.id),
+                    mimetype="multipart/x-mixed-replace; boundary=frame",
+                    headers={"Cache-Control": "no-store"})
     
 #-----------CHATBOT-----------------
 API_KEY = os.getenv("GEMINI_API_KEY")
@@ -523,6 +498,8 @@ def about():
 
 # ML processing functions
 def add_to_db(results, frame, alert_name, user_id=None):
+    import cv2
+
     if isinstance(results[0], bool) and results[0]:
         for box in results[1]:
             x1, y1, x2, y2 = box
@@ -541,16 +518,15 @@ def add_to_db(results, frame, alert_name, user_id=None):
                 db.session.commit()
                 logging.info(f"Added alert of type {alert_name} for user ID {user_id}.")
 
-def process_frames(camid, region, flag_r_zone=False, flag_pose_alert=False, flag_fire=False, flag_gear=False, user_id=None):
+def process_frames(source, region, flag_r_zone=False, flag_pose_alert=False, flag_fire=False, flag_gear=False, user_id=None):
     """
     Process video frames and apply detection logic.
     """
-    # Use numeric camera index if camid is digit, else assume URL
-    if camid.isdigit():
-        cap = cv2.VideoCapture(int(camid))
-    else:
-        address = f"http://{camid}/video"
-        cap = cv2.VideoCapture(address)
+    import cv2
+
+    if any((flag_r_zone, flag_fire, flag_gear, flag_pose_alert)):
+        r_zone, fire_det, gear_det, pose_detector = get_detectors()
+    cap = cv2.VideoCapture(source)
 
     persistent_boxes = {
         "restricted_zone": [],
@@ -561,7 +537,7 @@ def process_frames(camid, region, flag_r_zone=False, flag_pose_alert=False, flag
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret:
-            logging.warning(f"No frames received from camera ID {camid}.")
+            logging.warning("No frames received from camera.")
             break
 
         try:
@@ -582,9 +558,7 @@ def process_frames(camid, region, flag_r_zone=False, flag_pose_alert=False, flag
             # Pose detection processing
             if flag_pose_alert:
                 def alert_callback(alerts):
-                    for alert in alerts:
-                        threading.Thread(target=play_alert_sound).start()
-                        add_to_db((True, [alert['bbox']]), alert['frame'], "Emergency Pose Detected", user_id)
+                    add_to_db((True, [alerts['bbox']]), alerts['frame'], "Emergency Pose Detected", user_id)
                 frame = pose_detector.process_frame(frame, alert_callback)
 
             # Restricted zone detection
@@ -630,7 +604,7 @@ def process_frames(camid, region, flag_r_zone=False, flag_pose_alert=False, flag
             yield (b'--frame\r\n'
                    b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
         except Exception as e:
-            logging.error(f"Error processing frame from camera ID {camid}: {e}")
+            logging.error("Error processing camera frame: %s", e)
             continue
 
     cap.release()
@@ -851,4 +825,7 @@ def debug_gemini():
         return jsonify({'success': False, 'error': f'Debug failed: {str(e)}'})
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    with app.app_context():
+        Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+        db.create_all()
+    app.run()

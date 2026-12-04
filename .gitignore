@@ -6,6 +6,8 @@ error.log
 
 # Local database
 instance/*.db
+instance/videos/
+instance/ultralytics/
 
 # Python cache
 __pycache__/
@@ -15,6 +17,7 @@ env
 .vscode
 .env
 venv
+.venv*/
 Documentation
 
 

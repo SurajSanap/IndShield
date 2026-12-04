@@ -67,10 +67,9 @@
     <!--Footer-->
     <div class="sidebar-footer">
         <li class="sidebar-item">
-            <a href="/logout" class="sidebar-link">
-                <i class="lni lni-exit"></i>
-                <span>Logout</span>
-            </a>
+            <form action="{{ url_for('logout') }}" method="post">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<button type="submit" class="btn btn-outline-secondary btn-sm">Sign out</button></form>
         </li>
     </div>
 </aside>

@@ -46,6 +46,7 @@
         <section id="formpart" class="formpart">
           <h2 class="text-center mb-4">Raise Your Complain</h2>
           <form action="/{{id}}/submit_complaint_submited" method="post" enctype="multipart/form-data">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
             <div class="form-group">
               <label for="fullName">Full Name</label>
               <input type="text" class="form-control" id="fullName" name="fullName" placeholder="Enter your full name">

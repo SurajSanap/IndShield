@@ -47,6 +47,7 @@
                     </div>
                     <h2>SignUp</h2>
                     <form action="/register" method="POST">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                         <div class="inputBx">
                             <span>Username</span>
                             <input type="text" class="form-control" id="name" placeholder="Enter Username" name="name">
