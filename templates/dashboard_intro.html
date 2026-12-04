@@ -1,0 +1,40 @@
+<dialog class="dashboard-intro" aria-labelledby="dashboard-intro-title" data-dashboard-intro>
+    <header class="intro-topbar">
+        <div class="brand"><span class="brand-mark" aria-hidden="true">◈</span>IndShield</div>
+        <button class="btn btn-primary" type="button" data-intro-open autofocus>Open dashboard <span aria-hidden="true">↗</span></button>
+    </header>
+    <h2 class="sr-only" id="dashboard-intro-title">Welcome to IndShield</h2>
+    <section class="intro-loading" data-intro-loading>
+        <span class="intro-loader-mark" aria-hidden="true">◈</span>
+        <p role="status">Opening your workspace</p>
+        <span class="intro-loader-track" aria-hidden="true"></span>
+    </section>
+    <section class="intro-scene" aria-labelledby="intro-features-title" data-intro-scene hidden>
+        <img class="intro-photo" data-intro-photo data-src="{{ url_for('static', filename='img/factory-floor.png') }}" alt="" decoding="async">
+        <div class="intro-content">
+            <p class="eyebrow">Industrial safety monitoring</p>
+            <h2 id="intro-features-title">Safety at a glance</h2>
+            <div class="intro-features">
+                <article class="intro-feature">
+                    <span class="metric-symbol" aria-hidden="true">▣</span>
+                    <h3>Live cameras</h3>
+                    <p>Watch your saved feeds, switch cameras, or go full screen.</p>
+                </article>
+                <article class="intro-feature">
+                    <span class="metric-symbol" aria-hidden="true">◈</span>
+                    <h3>Safety checks</h3>
+                    <p>Set up fire, protective equipment, restricted area, and emergency pose detection.</p>
+                </article>
+                <article class="intro-feature">
+                    <span class="metric-symbol" aria-hidden="true">◇</span>
+                    <h3>Incident review</h3>
+                    <p>Review alert snapshots and track patterns in incident analytics.</p>
+                </article>
+            </div>
+        </div>
+        <div class="intro-countdown" data-intro-countdown hidden>
+            <div class="intro-countdown-track" aria-hidden="true"><span data-intro-progress></span></div>
+            <button class="btn" type="button" data-intro-pause>Pause countdown</button>
+        </div>
+    </section>
+</dialog>

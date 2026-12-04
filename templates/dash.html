@@ -3,6 +3,13 @@
 {% set workspace = true %}
 {% set page_name = 'Overview' %}
 {% block title %}Overview · IndShield{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard-intro.css') }}">
+<script src="{{ url_for('static', filename='js/dashboard-intro.js') }}"
+        data-intro-key="indshield.dashboard-intro.{{ current_user.id }}"
+        data-intro-session="{{ session.get('dashboard_intro_id', 'initial') }}"></script>
+{% endblock %}
+{% block overlay %}{% include 'dashboard_intro.html' %}{% endblock %}
 {% block content %}
 {% set available = cameras | selectattr('Cam_id') | list %}
 <header class="page-heading live-heading">

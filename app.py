@@ -202,6 +202,7 @@ def login():
         if user and len(password) <= 256 and check_password_hash(user.password, password):
             session.clear()
             login_user(user)
+            session["dashboard_intro_id"] = secrets.token_urlsafe(12)
             return redirect(url_for("dash_page"))
         flash("Invalid email or password.", "error")
         return redirect(url_for("login"))
@@ -527,6 +528,7 @@ def logout():
     logout_user()
     session.pop("_csrf", None)
     session.pop("video_result", None)
+    session.pop("dashboard_intro_id", None)
     return redirect(url_for("index"))
 
 @app.route('/video_feed/<string:Cam_id>')
