@@ -14,7 +14,6 @@
 - <a href="#file-structure"> File Structure </a>
 - <a href="#working"> How It Works </a>
 - <a href="#setup-instructions"> Setup Instructions </a>
-- <a href="#featured-in"> Featured In: </a>
 - <a href="#acknowledgments">Acknowledgments</a>
 - <a href="#contact">Contact</a>
 - <a href="#how-to-contribute">How to Contribute</a>
@@ -103,25 +102,6 @@ These screenshots show the current interface with sample camera data.
 ### IP camera setup
 
 <img src="docs/screenshots/camera-setup.jpg" width="390" alt="IndShield mobile camera setup with a configured camera suggestion, separate IPv4 and port fields, and optional safety checks">
-
-<img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
-
-![GSSoC Logo](static/img/gssoc%20logo.png)
-
-🌟 **Exciting News...**
-
-🚀 This project is now an official part of GirlScript Summer of Code – GSSoC'25! 💃🎉💻 We're thrilled to welcome contributors from all over India and beyond to collaborate, build, and grow *IndShield!* Let’s make learning and career development smarter – together! 🌟👨‍💻👩‍💻
-
-👩‍💻 GSSoC is one of India’s **largest 3-month-long open-source programs** that encourages developers of all levels to contribute to real-world projects 🌍 while learning, collaborating, and growing together. 🌱
-
-🌈 With **mentorship, community support**, and **collaborative coding**, it's the perfect platform for developers to:
-
-- ✨ Improve their skills
-- 🤝 Contribute to impactful projects
-- 🏆 Get recognized for their work
-- 📜 Receive certificates and swag!
-
-🎉 **I can’t wait to welcome new contributors** from GSSoC 2025 to this IndShield project family! Let's build, learn, and grow together — one commit at a time. 🔥👨‍💻👩‍💻
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
@@ -234,22 +214,6 @@ python -m models.benchmark people static/outs/output.avi --weights models/yolov8
 python -m unittest discover -s tests -v
 ```
 
-<h2 id="featured-in"> 🏆 Featured In: </h2>
-
-<table>
-<tr>
-      <th>Event Logo</th>
-      <th>Event Name</th>
-      <th>Event Description</th>
-    </tr>
-    <tr>
-        <td><img src="https://user-images.githubusercontent.com/63473496/213306279-338f7ce9-9a9f-4427-8c2a-3e344874498f.png#gh-dark-mode-only" width="200" height="auto" loading="lazy" alt="GSSoC Ext 24"/></td>
-        <td>GirlScript Summer of Code Ext 2025</td>
-        <td>GSSOC Ext is a Three-month-long open-source program by the GirlScript Foundation</td> 
-    </tr>
-   <tr>
-</table>
-
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
 ## Issue Creation ✴
@@ -281,7 +245,6 @@ Your insights are invaluable to us. Reach out to us team for any inquiries, feed
 <h2 id="acknowledgments">🙏 Acknowledgments</h2>
 
 - Thanks to all contributors of this project 
-- Special shoutout to **GirlScript Summer of Code (GSSoC’25)** for the amazing community and support!
 - Built with dedication, collaboration, and lots of chai
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
@@ -420,10 +383,6 @@ This project is licensed under the MIT License - see the [`License`](https://git
 </td>
 </tr>
 </table>
-
-<img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
-
-
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
