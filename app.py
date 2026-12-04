@@ -3,9 +3,8 @@ import base64
 import json
 import secrets
 import tempfile
-import threading
 import logging
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -15,6 +14,7 @@ import requests
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
@@ -110,18 +110,14 @@ class complaint(db.Model):
     file_data = db.Column(db.LargeBinary)
 
 
-@lru_cache
-def get_detectors():
-    if "YOLO_CONFIG_DIR" not in os.environ:
-        directory = Path(app.instance_path) / "ultralytics"
-        directory.mkdir(parents=True, exist_ok=True)
-        os.environ["YOLO_CONFIG_DIR"] = str(directory)
-    from models.r_zone import people_detection
-    from models.fire_detection import fire_detection
-    from models.gear_detection import gear_detection
-    from models.pose_detection import PoseEmergencyDetector
+class IncidentCooldown(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    camera_key = db.Column(db.String(100), primary_key=True)
+    alert_type = db.Column(db.String(50), primary_key=True)
+    last_seen = db.Column(db.DateTime, nullable=False)
 
-    return people_detection(), fire_detection(), gear_detection(), PoseEmergencyDetector()
+
+sms_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire-sms")
 
 
 def camera_source(camera_id):
@@ -268,11 +264,12 @@ def send_alert_message():
     )]
     if not all(settings):
         return
+    from twilio.http.http_client import TwilioHttpClient
     from twilio.rest import Client
 
     account_sid, auth_token, sender, recipient = settings
     try:
-        Client(account_sid, auth_token).messages.create(
+        Client(account_sid, auth_token, http_client=TwilioHttpClient(timeout=5)).messages.create(
             body="Fire detected! Please take immediate action.",
             from_=sender,
             to=recipient,
@@ -408,11 +405,23 @@ def video_feed(Cam_id):
     source = camera_source(Cam_id)
     if source is None:
         abort(404)
-    return Response(process_frames(source, camera.region, camera.restricted_zone, camera.pose_alert,
-                                   camera.fire_detection, camera.safety_gear_detection, current_user.id),
-                    mimetype="multipart/x-mixed-replace; boundary=frame",
-                    headers={"Cache-Control": "no-store"})
-    
+    from models.camera_monitor import open_capture
+
+    capture = open_capture(source)
+    if not capture.isOpened():
+        capture.release()
+        abort(503, description="The camera is unavailable.")
+
+    switches = {"people": camera.restricted_zone, "pose": camera.pose_alert,
+                "fire": camera.fire_detection, "gear": camera.safety_gear_detection}
+    enabled = [kind for kind, active in switches.items() if active]
+    response = Response(process_frames(capture, Cam_id, enabled, current_user.id),
+                        mimetype="multipart/x-mixed-replace; boundary=frame",
+                        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    response.call_on_close(capture.release)
+    return response
+
+
 #-----------CHATBOT-----------------
 API_KEY = os.getenv("GEMINI_API_KEY")
 
@@ -496,118 +505,63 @@ def about():
     return render_template('about.html')
 
 
-# ML processing functions
-def add_to_db(results, frame, alert_name, user_id=None):
-    import cv2
-
-    if isinstance(results[0], bool) and results[0]:
-        for box in results[1]:
-            x1, y1, x2, y2 = box
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-
-        with app.app_context():
-            latest_alert = Alert.query.filter_by(alert_type=alert_name, user_id=user_id).order_by(Alert.date_time.desc()).first()
-            if (latest_alert is None) or ((datetime.now() - latest_alert.date_time) > timedelta(minutes=1)):
-                new_alert = Alert(
-                    date_time=datetime.now(),
-                    alert_type=alert_name,
-                    frame_snapshot=cv2.imencode('.jpg', frame)[1].tobytes(),
-                    user_id=user_id
-                )
-                db.session.add(new_alert)
-                db.session.commit()
-                logging.info(f"Added alert of type {alert_name} for user ID {user_id}.")
-
-def process_frames(source, region, flag_r_zone=False, flag_pose_alert=False, flag_fire=False, flag_gear=False, user_id=None):
-    """
-    Process video frames and apply detection logic.
-    """
-    import cv2
-
-    if any((flag_r_zone, flag_fire, flag_gear, flag_pose_alert)):
-        r_zone, fire_det, gear_det, pose_detector = get_detectors()
-    cap = cv2.VideoCapture(source)
-
-    persistent_boxes = {
-        "restricted_zone": [],
-        "fire": [],
-        "gear": []
-    }
-
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            logging.warning("No frames received from camera.")
-            break
-
+def persist_incident(user_id, camera_key, alert_type, snapshot):
+    now = datetime.now()
+    key = (user_id, camera_key, alert_type)
+    with app.app_context():
+        claim = db.session.execute(update(IncidentCooldown).where(
+            IncidentCooldown.user_id == user_id,
+            IncidentCooldown.camera_key == camera_key,
+            IncidentCooldown.alert_type == alert_type,
+            IncidentCooldown.last_seen <= now - timedelta(minutes=1),
+        ).values(last_seen=now))
+        if not claim.rowcount:
+            if db.session.get(IncidentCooldown, key) is not None:
+                return False
+            db.session.add(IncidentCooldown(user_id=user_id, camera_key=camera_key,
+                                            alert_type=alert_type, last_seen=now))
+        db.session.add(Alert(user_id=user_id, date_time=now, alert_type=alert_type, frame_snapshot=snapshot))
         try:
-            # Resize frame to desired size
-            frame = cv2.resize(frame, (1280, 720))
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if db.session.get(IncidentCooldown, key) is not None:
+                return False
+            raise
+    return True
 
-            # Build overlay text for active processes
-            processes = []
-            if flag_r_zone:
-                processes.append("Restricted Zone Detection")
-            if flag_fire:
-                processes.append("Fire Detection")
-            if flag_gear:
-                processes.append("Safety Gear Detection")
-            if flag_pose_alert:
-                processes.append("Pose Detection")
 
-            # Pose detection processing
-            if flag_pose_alert:
-                def alert_callback(alerts):
-                    add_to_db((True, [alerts['bbox']]), alerts['frame'], "Emergency Pose Detected", user_id)
-                frame = pose_detector.process_frame(frame, alert_callback)
+def process_frames(capture, camera_key, enabled, user_id):
+    import cv2
 
-            # Restricted zone detection
-            if flag_r_zone:
-                r_zone_status, r_zone_boxes = r_zone.process(frame, region=region, flag=flag_r_zone)
-                if r_zone_status:
-                    persistent_boxes["restricted_zone"] = r_zone_boxes
-                for box in persistent_boxes["restricted_zone"]:
-                    x1, y1, x2, y2 = box
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (255, 0, 0), 2)
-                    cv2.putText(frame, "Restricted Zone Violation", (x1, y1 - 10),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 0, 0), 2)
+    from models.camera_monitor import CameraMonitor, mjpeg
 
-            # Fire detection
-            if flag_fire:
-                fire_status, fire_boxes = fire_det.process(frame, flag=flag_fire)
-                if fire_status:
-                    persistent_boxes["fire"] = fire_boxes
-                for box in persistent_boxes["fire"]:
-                    x1, y1, x2, y2 = box
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 0, 255), 2)
-                    cv2.putText(frame, "Fire Detected", (x1, y1 - 10),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
+    try:
+        monitor = CameraMonitor(camera_key, enabled)
+        while True:
+            readable, frame = capture.read()
+            if not readable:
+                return
+            height, width = frame.shape[:2]
+            if width > 1280:
+                frame = cv2.resize(frame, (1280, max(1, round(height * 1280 / width))))
+            output, incidents = monitor.process(frame)
+            encoded, buffer = cv2.imencode(".jpg", output)
+            if not encoded:
+                continue
+            snapshot = buffer.tobytes()
+            for alert_type in incidents:
+                try:
+                    saved = persist_incident(user_id, camera_key, alert_type, snapshot)
+                except Exception:
+                    app.logger.exception("Could not save a camera incident")
+                    continue
+                if saved and alert_type == "Fire detected":
+                    sms_worker.submit(send_alert_message)
+            yield mjpeg(snapshot)
+    finally:
+        capture.release()
 
-            # Safety gear detection
-            if flag_gear:
-                gear_status, gear_boxes = gear_det.process(frame, flag=flag_gear)
-                if gear_status:
-                    persistent_boxes["gear"] = gear_boxes
-                for box in persistent_boxes["gear"]:
-                    x1, y1, x2, y2 = box
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-                    cv2.putText(frame, "Gear Detected", (x1, y1 - 10),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
-
-            # Overlay active process text
-            overlay_text = " + ".join(processes)
-            cv2.putText(frame, overlay_text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-
-            # Encode and yield the frame
-            _, buffer = cv2.imencode('.jpg', frame)
-            frame_bytes = buffer.tobytes()
-            yield (b'--frame\r\n'
-                   b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-        except Exception as e:
-            logging.error("Error processing camera frame: %s", e)
-            continue
-
-    cap.release()
 
 # Gemini API routes for chatbot functionality
 def test_gemini_endpoints(api_key, test_message="Hello", max_tokens=2048):

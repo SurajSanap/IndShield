@@ -4,10 +4,11 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 
-from app import Alert, app, db
+from app import Alert, app, db, persist_incident
 
 
 class CoreWorkflowsTest(unittest.TestCase):
@@ -77,6 +78,29 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertEqual(self.post("/fire-detected", "/dashboard").status_code, 201)
         with app.app_context():
             self.assertEqual(Alert.query.one().alert_type, "Manual fire report")
+
+    def test_incidents_are_throttled_per_camera(self):
+        self.sign_in()
+        self.assertTrue(persist_incident(1, "entrance", "Fire detected", b"snapshot"))
+        self.assertFalse(persist_incident(1, "entrance", "Fire detected", b"snapshot"))
+        self.assertTrue(persist_incident(1, "loading-bay", "Fire detected", b"snapshot"))
+        with app.app_context():
+            self.assertEqual(Alert.query.count(), 2)
+
+    def test_feed_closes_capture_and_reports_offline(self):
+        import numpy as np
+
+        self.sign_in()
+        self.post("/get_cam_details", "/manage_camera", Cam_id="0")
+        capture = Mock()
+        capture.read.side_effect = [(True, np.zeros((80, 120, 3), dtype=np.uint8)), (False, None)]
+        with patch("models.camera_monitor.open_capture", return_value=capture):
+            response = self.client.get("/video_feed/0")
+            self.assertTrue(response.data.startswith(b"--frame\r\nContent-Type: image/jpeg"))
+            response.close()
+            capture.release.assert_called()
+            capture.isOpened.return_value = False
+            self.assertEqual(self.client.get("/video_feed/0").status_code, 503)
 
     def test_motion_upload_processes_and_protects_download(self):
         try:

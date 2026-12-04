@@ -5,10 +5,9 @@ Flask-SQLAlchemy>=3.1,<4
 python-dotenv>=1,<2
 PyYAML>=6,<7
 requests>=2.32.4,<3
-numpy==1.26.4
-opencv-contrib-python==4.9.0.80
-mediapipe==0.10.21
-torch==2.2.2
-torchvision==0.17.2
-ultralytics==8.1.42
+numpy>=2,<3
+opencv-python>=4.13.0.92,<6
+torch>=2.6,<3
+torchvision>=0.21,<1
+ultralytics>=8.4.226,<9
 twilio>=9,<10

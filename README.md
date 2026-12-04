@@ -195,6 +195,31 @@ INDSHIELD_CAMERA_SOURCES={"workshop":"http://192.168.1.100:8080/video"}
 
 For a previously saved host and port, use that same value as the mapping key. The configured URL stays on the server.
 
+### Configure and evaluate detectors
+
+Use Python 3.12 with the versions in `requirements.txt`. To opt into a CPU-only PyTorch installation, follow the [PyTorch installer](https://pytorch.org/get-started/locally/) before installing the other requirements.
+
+The fire, PPE, and person checkpoints ship with the project. To enable emergency pose detection, download the official YOLO26 pose checkpoint into local storage first.
+
+```bash
+python -m models.checkpoints
+```
+
+Raise both hands above shoulder height for five seconds to trigger an emergency pose alert. In `config.yaml`, tune each detector's confidence threshold and the number of consecutive frames required to log an incident. Set `INDSHIELD_MODEL_CONFIG` to load a separate configuration file. Use checkpoints from trusted sources. The detection classes in the configuration must match the checkpoint labels.
+
+Restricted zone monitoring covers the entire camera frame by default. For a smaller zone, define a polygon under `people_regions` using the registered camera name and normalized `[x, y]` points ordered around the boundary. The bottom-center of a detected person determines whether they are inside the zone.
+
+```yaml
+people_regions:
+  workshop: [[0.15, 0.55], [0.85, 0.55], [0.95, 0.95], [0.05, 0.95]]
+```
+
+Benchmark replacement checkpoints on the same hardware and clip. Include `--data path/to/dataset.yaml --split test` for mAP, precision, and recall on a held-out labeled split with class IDs matching the checkpoints. The bundled demo clip can measure inference latency.
+
+```bash
+python -m models.benchmark people static/outs/output.avi --weights models/yolov8n.pt path/to/yolo26n.pt
+```
+
 ### Run the workflow tests
 
 ```bash
