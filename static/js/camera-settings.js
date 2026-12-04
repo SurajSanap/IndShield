@@ -1,5 +1,20 @@
 "use strict";
 
+function formatCameraAddress(event) {
+    if (event.isComposing) return;
+    const address = event.target;
+    const atEnd = address.selectionStart === address.value.length;
+    const groups = address.value.replace(/,/g, ".").replace(/[^0-9.]/g, "").replace(/\.{2,}/g, ".")
+        .split(".").slice(0, 4).map((group) => group.slice(0, 3));
+    const last = groups.at(-1);
+    const number = Number(last);
+    // Two digits above 25 cannot be extended to a valid three-digit octet.
+    const complete = (last.length === 3 && number <= 255) || (last.length === 2 && number > 25);
+    const addDot = atEnd && event.inputType?.startsWith("insert") && groups.length < 4 && complete;
+    const formatted = groups.join(".") + (addDot ? "." : "");
+    if (address.value !== formatted) address.value = formatted;
+}
+
 document.querySelectorAll("[data-camera-settings]").forEach((form) => {
     const methods = form.elements.source_kind;
     const cameraId = form.elements.Cam_id;
@@ -37,17 +52,7 @@ document.querySelectorAll("[data-camera-settings]").forEach((form) => {
     for (const method of methods) method.addEventListener("change", updateMode);
 
     address.addEventListener("input", (event) => {
-        if (event.isComposing) return;
-        const atEnd = address.selectionStart === address.value.length;
-        const groups = address.value.replace(/,/g, ".").replace(/[^0-9.]/g, "").replace(/\.{2,}/g, ".")
-            .split(".").slice(0, 4).map((group) => group.slice(0, 3));
-        const last = groups.at(-1);
-        const number = Number(last);
-        // Two digits above 25 cannot be extended to a valid three-digit octet.
-        const complete = (last.length === 3 && number <= 255) || (last.length === 2 && number > 25);
-        const addDot = atEnd && event.inputType?.startsWith("insert") && groups.length < 4 && complete;
-        const formatted = groups.join(".") + (addDot ? "." : "");
-        if (address.value !== formatted) address.value = formatted;
+        formatCameraAddress(event);
         useConfiguredPort();
         updateSuggestions();
     });
@@ -97,4 +102,34 @@ document.querySelectorAll("[data-camera-settings]").forEach((form) => {
 
     updateMode();
     updateSuggestions();
+});
+
+document.querySelectorAll("[data-desktop-camera-settings]").forEach((form) => {
+    const methods = form.elements.source_kind;
+    const address = form.elements.source_ip;
+    const port = form.elements.source_port;
+    const groups = form.querySelectorAll("[data-source-fields]");
+
+    function updateMode() {
+        for (const group of groups) {
+            const active = group.dataset.sourceFields === methods.value;
+            group.hidden = !active;
+            for (const input of group.querySelectorAll("input")) {
+                input.disabled = !active;
+                input.required = active && input !== port;
+            }
+        }
+    }
+
+    for (const method of methods) method.addEventListener("change", updateMode);
+    address.addEventListener("input", formatCameraAddress);
+    address.addEventListener("paste", (event) => {
+        const text = event.clipboardData?.getData("text").trim();
+        const match = text?.match(/^([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?::([0-9]{1,5}))?$/);
+        if (!match) return;
+        event.preventDefault();
+        address.value = match[1];
+        if (match[2]) port.value = match[2];
+    });
+    updateMode();
 });

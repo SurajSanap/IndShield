@@ -3,6 +3,8 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 root = Path(SPECPATH).resolve().parents[1]
+from models.checkpoints import FACE_CHECKPOINTS, POSE_CHECKPOINT
+
 data_files = [
     (str(root / "templates"), "templates"),
     (str(root / "static" / "css"), "static/css"),
@@ -13,6 +15,8 @@ data_files = [
 ]
 data_files.extend((str(root / "models" / name), "models")
                   for name in ("fire.pt", "gear.pt", "yolov8n.pt"))
+data_files.extend((str(checkpoint.destination), "instance/checkpoints")
+                  for checkpoint in (*FACE_CHECKPOINTS, POSE_CHECKPOINT))
 data_files.extend(collect_data_files("ultralytics"))
 data_files.extend(copy_metadata("ultralytics"))
 # pywebview reads its JavaScript bridge files at runtime.

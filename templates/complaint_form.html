@@ -1,9 +1,14 @@
 {% extends 'base.html' %}
 {% from 'workspace_parts.html' import csrf %}
+{% set workspace = config.DESKTOP_MODE and current_user.is_authenticated %}
+{% set page_name = 'New report' %}
 {% block title %}Submit a workplace report · IndShield{% endblock %}
 {% block content %}
 <section class="panel public-form">
-    <div class="panel-heading"><div><h1>Workplace report</h1><p>Send a report to {{ username }}.</p></div></div>
+    <div class="panel-heading">
+        <div><h1>Workplace report</h1>{% if not workspace %}<p>Send a report to {{ username }}.</p>{% endif %}</div>
+        {% if workspace %}<a class="btn" href="{{ url_for('complaint_page') }}">Back to reports</a>{% endif %}
+    </div>
     <form class="form-stack" action="{{ url_for('submit_complaint_submited', id=id) }}" method="post" enctype="multipart/form-data">
         {{ csrf() }}
         <label class="field">Full name<input name="fullName" autocomplete="name" maxlength="100" required></label>

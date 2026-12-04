@@ -1,6 +1,7 @@
-"""Parse and check sources for the local Windows pilot."""
+"""Parse and check camera sources for the Windows desktop app."""
 
 from ipaddress import IPv4Address, IPv4Network
+import re
 from urllib.parse import urlsplit
 
 LAN_NETWORKS = tuple(IPv4Network(prefix) for prefix in (
@@ -11,6 +12,10 @@ LAN_NETWORKS = tuple(IPv4Network(prefix) for prefix in (
 def parse_source(value):
     if value.isascii() and value.isdecimal() and len(value) <= 2:
         return int(value)
+    shortcut = re.fullmatch(r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})(?::([0-9]{1,5}))?", value)
+    if shortcut:
+        host, port = shortcut.groups()
+        value = f"http://{host}:{int(port or 8080)}/video"
     try:
         if not value or len(value) > 2048 or any(character.isspace() for character in value):
             raise ValueError
@@ -23,7 +28,8 @@ def parse_source(value):
         if not any(address in network for network in LAN_NETWORKS):
             raise ValueError
     except ValueError as error:
-        raise ValueError("Enter a webcam index or a local HTTP or RTSP camera URL without embedded credentials.") from error
+        raise ValueError("Enter a webcam index (0–99), a complete local IPv4 address with an optional port, "
+                         "or a local HTTP or RTSP camera URL without embedded credentials.") from error
     return value
 
 

@@ -58,7 +58,6 @@ def open_window(data_dir):
 
     splash = (Path(__file__).resolve().parent / "templates" / "desktop_startup.html").read_text(encoding="utf-8")
     webview.settings["ALLOW_DOWNLOADS"] = True
-    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
     window = webview.create_window(
         "IndShield", html=splash, width=1240, height=800, min_size=(680, 460),
         background_color="#0e1817",

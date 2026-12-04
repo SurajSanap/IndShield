@@ -1,34 +1,87 @@
 {% extends "base.html" %}
-{% from "workspace_parts.html" import csrf %}
+{% from "workspace_parts.html" import csrf, identity, checks, empty %}
 {% set workspace = true %}
-{% set page_name = "Camera setup" %}
-{% block title %}Camera setup · IndShield{% endblock %}
+{% set page_name = "Cameras" %}
+{% block title %}Cameras · IndShield{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/camera-settings.css') }}">
+<script src="{{ url_for('static', filename='js/camera-settings.js') }}" defer></script>
+{% endblock %}
 {% block content %}
 <header class="page-heading">
-    <div><h1>Camera setup</h1><p>Connect a webcam or an IP camera on this network.</p></div>
-    {% if editing %}<a class="btn" href="{{ url_for('dash_page') }}">Open dashboard</a>{% endif %}
+    <div><h1>Cameras</h1><p>Connect webcams or cameras on your local network and choose what each feed checks.</p></div>
+    <a class="btn" href="{{ url_for('dash_page') }}">Open live cameras <span aria-hidden="true">↗</span></a>
 </header>
-<section class="panel">
-    <form class="form-stack" method="post">
-        {{ csrf() }}
-        <label class="field">
-            Camera source
-            <input type="text" name="source" value="{{ value }}" maxlength="2048" required
-                   autocomplete="off" spellcheck="false" placeholder="0 or http://192.168.1.40:8080/video">
-            <small>Use 0 for the default webcam, or enter the complete stream URL from your camera.</small>
-        </label>
-        {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
-        {% if resolution %}<p class="notice" role="status">Camera connected. Received a {{ resolution }} frame.</p>{% endif %}
-        <fieldset>
-            <legend>Safety checks</legend>
-            <label class="check"><input type="checkbox" name="fire" {% if checked.fire %}checked{% endif %}> Fire detection</label>
-            <label class="check"><input type="checkbox" name="gear" {% if checked.gear %}checked{% endif %}> PPE detection</label>
-            <label class="check"><input type="checkbox" name="zone" {% if checked.zone %}checked{% endif %}> Person detection in the restricted zone</label>
-        </fieldset>
-        <div class="actions">
-            <button class="btn" type="submit" name="action" value="test">Test camera</button>
-            <button class="btn btn-primary" type="submit" name="action" value="save">Save and open dashboard</button>
-        </div>
-    </form>
-</section>
+<div class="split desktop-camera-grid">
+    <section class="panel">
+        <div class="panel-heading"><h2>{{ 'Edit ' ~ identity(editing) if editing else 'Add a camera' }}</h2></div>
+        <form class="form-stack" method="post" data-desktop-camera-settings>
+            {{ csrf() }}
+            <fieldset class="source-method">
+                <legend>Camera source</legend>
+                <div class="source-switch">
+                    <label><input class="sr-only" type="radio" name="source_kind" value="source" {{ 'checked' if not using_ip }}><span>Webcam or stream URL</span></label>
+                    <label><input class="sr-only" type="radio" name="source_kind" value="ip" {{ 'checked' if using_ip }}><span>IP Webcam</span></label>
+                </div>
+            </fieldset>
+            <label class="field" data-source-fields="source" {{ 'hidden' if using_ip }}>
+                Webcam index or stream URL
+                <input type="text" name="source" value="{{ value }}" maxlength="2048" spellcheck="false"
+                       autocomplete="off" placeholder="0 or http://192.168.1.40:8080/video" {{ 'disabled' if using_ip else 'required' }}>
+                <small>Use 0 for your default webcam, or paste the complete HTTP or RTSP stream URL.</small>
+            </label>
+            <div class="camera-ip-fields" data-source-fields="ip" {{ 'hidden' if not using_ip }}>
+                <div class="camera-ip-row">
+                    <label class="field">IPv4 address
+                        <input name="source_ip" value="{{ ip }}" placeholder="192.168.1.40" inputmode="decimal"
+                               list="saved-camera-ips" maxlength="15" autocomplete="off" spellcheck="false"
+                               {{ 'required' if using_ip else 'disabled' }}>
+                    </label>
+                    <label class="field">Port
+                        <input name="source_port" value="{{ port }}" placeholder="8080" inputmode="numeric"
+                               pattern="[0-9]{1,5}" maxlength="5" autocomplete="off" {{ 'disabled' if not using_ip }}>
+                    </label>
+                </div>
+                <datalist id="saved-camera-ips">
+                    {% for address in saved_ips %}<option value="{{ address }}">{% endfor %}
+                </datalist>
+                <small>IndShield uses the /video stream on port 8080 by default. Type a dot to finish a shorter address segment.</small>
+            </div>
+            {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+            {% if resolution %}<p class="notice" role="status">Camera connected. Received a {{ resolution }} frame.</p>{% endif %}
+            <div class="actions">
+                <button class="btn" type="submit" name="action" value="test">Test camera</button>
+                <button class="btn btn-primary" type="submit" name="action" value="save">{{ 'Save changes' if editing else 'Save camera' }}</button>
+                {% if editing %}<a class="btn" href="{{ url_for('desktop_camera') }}">Cancel</a>{% endif %}
+            </div>
+            <fieldset class="desktop-camera-checks">
+                <legend>Safety checks</legend>
+                <label class="check"><input type="checkbox" name="fire" {{ 'checked' if checked.fire }}> Fire detection</label>
+                <label class="check"><input type="checkbox" name="gear" {{ 'checked' if checked.gear }}> PPE detection</label>
+                <label class="check"><input type="checkbox" name="zone" {{ 'checked' if checked.zone }}> Restricted zone</label>
+                <label class="check"><input type="checkbox" name="pose" {{ 'checked' if checked.pose }}> Emergency pose</label>
+            </fieldset>
+        </form>
+    </section>
+    <section class="panel">
+        <div class="panel-heading"><h2>Saved cameras</h2></div>
+        {% if cameras %}
+        <ul class="desktop-camera-list">
+            {% for camera in cameras %}
+            <li>
+                <div><h3>{{ identity(camera) }}</h3><div class="tag-row">{{ checks(camera) }}</div></div>
+                <div class="actions">
+                    <a class="btn" href="{{ url_for('desktop_camera', edit=camera.id) }}" aria-label="Edit {{ identity(camera) }}">Edit</a>
+                    <form method="post" action="{{ url_for('delete_camera', id=camera.id) }}">
+                        {{ csrf() }}<button class="btn btn-danger" type="submit" aria-label="Remove {{ identity(camera) }}">Remove</button>
+                    </form>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        {{ empty('▣', 'No cameras yet', 'Add a camera to start watching live video and recording incidents.') }}
+        {% endif %}
+    </section>
+</div>
 {% endblock %}

@@ -48,3 +48,14 @@
 .camera-check-settings summary::marker { color: var(--green); }
 .camera-check-settings summary small { margin-left: .4rem; font-weight: 400; }
 .camera-check-settings fieldset { padding-top: 0; border: 0; }
+
+.desktop-camera-grid { align-items: start; }
+.desktop-camera-grid > .panel { min-width: 0; }
+.desktop-camera-grid fieldset { min-inline-size: 0; }
+.desktop-camera-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+.desktop-camera-list { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 0; }
+.desktop-camera-list li {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem;
+    padding: .75rem; border: 1px solid var(--line); border-radius: .7rem;
+}
+.desktop-camera-list h3 { margin-bottom: .35rem; }

@@ -9,7 +9,7 @@
     <script src="{{ url_for('static', filename='js/workspace.js') }}" defer></script>
     {% block head %}{% endblock %}
 </head>
-<body class="{{ 'workspace' if workspace else 'public' }}">
+<body class="{{ 'workspace' if workspace else 'public' }}{{ ' desktop-app' if config.DESKTOP_MODE }}">
     <a class="skip-link" href="#main">Skip to content</a>
     {% if workspace %}
     {% include 'workspace_nav.html' %}

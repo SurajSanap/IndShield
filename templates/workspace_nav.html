@@ -16,6 +16,8 @@
             <div class="nav-group">{{ 'Monitoring' if loop.first else 'Tools' }}</div>
             {% endif %}
             {% set active = request.endpoint == endpoint or
+                (endpoint == 'manage_cam_page' and request.endpoint == 'desktop_camera') or
+                (endpoint == 'complaint_page' and request.endpoint == 'complaint_form') or
                 (endpoint == 'face_auth_page' and request.endpoint in ('upload_employee_route', 'manage_employees_route')) %}
             <a class="nav-link{{ ' current' if active else '' }}" href="{{ url_for(endpoint) }}"{% if active %} aria-current="page"{% endif %}>
                 <span class="nav-icon" aria-hidden="true">{{ icon }}</span>{{ label }}

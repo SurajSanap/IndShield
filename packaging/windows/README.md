@@ -1,4 +1,4 @@
-# IndShield Windows pilot
+# IndShield for Windows
 
 The installer adds IndShield to the Start menu. IndShield opens in its own resizable Windows window with an animated startup screen. Create the operator account and test a camera in that window. Keep the dashboard feed open while monitoring. Closing the window stops the local service.
 
@@ -18,12 +18,13 @@ The installer is written to `dist/windows/IndShieldSetup.exe`. Omit `--inno-comp
 
 ## First run
 
-1. Open **IndShield** from the Start menu and create the local operator account.
-2. Enter a USB webcam index such as `0`, or a complete HTTP or RTSP stream URL on the local network.
-3. Select **Test camera** and check for a confirmation that the camera returned a video frame.
-4. Select the checks you need, then **Save and open dashboard**. Use **Manage cameras** to change the source later.
-5. Use **Incidents** to review any recorded events.
+1. Open **IndShield** from the Start menu and create the local operator account. After sign-in, all workspace pages are available.
+2. Open **Cameras** and enter a USB webcam index such as `0`, a local HTTP or RTSP stream URL, or an IP Webcam address and port.
+3. Select **Test camera** to confirm the source returns a frame. Choose the safety checks you need and save the camera.
+4. Add or edit more cameras from **Cameras**. Switch feeds from **Overview** and review recorded events in **Incidents**.
 
-The pilot supports one configured camera and includes CPU fire, PPE, and person detection. Account data, camera settings, incidents, and logs are stored per user under `%LOCALAPPDATA%/IndShield`. The app binds to the local computer and keeps its data directory across reinstalls. Gemini, SMS, and the optional pose and face checkpoints are outside this pilot.
+The Windows app includes fire, PPE, restricted-zone person detection, emergency pose detection, and local employee enrollment and recognition. It also includes incident analytics with CSV export, workplace reports on this PC, motion analysis, and the local safety assistant. Accounts, camera settings, incidents, and logs are stored per user under `%LOCALAPPDATA%/IndShield` and retained across upgrades.
+
+For optional online integrations, add your credentials to `%LOCALAPPDATA%/IndShield/.env` and restart IndShield. Set `GEMINI_API_KEY` for Gemini and optionally `GEMINI_MODEL`. For fire SMS, set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, and `ADMIN_PHONE_NUMBER`. Setup keeps these settings local to your PC.
 
 Before client distribution, confirm the redistribution terms for the bundled libraries and model checkpoints, sign the installer, and validate it on a clean client PC with the intended camera.

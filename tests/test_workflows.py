@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 
-from app import Alert, Camera, DesktopCameraSource, Employee, app, db, persist_incident
+from app import Alert, Camera, DesktopCameraSource, DesktopCameraStream, Employee, app, db, persist_incident
 
 
 class CoreWorkflowsTest(unittest.TestCase):
@@ -55,28 +55,62 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertEqual(self.post("/delete_camera/1", "/manage_camera").status_code, 302)
         self.assertNotIn("video_feed/0", self.client.get("/dashboard").text)
 
-    def test_desktop_first_run_tests_and_saves_one_camera(self):
+    def test_desktop_workspace_and_multiple_cameras(self):
         app.config["DESKTOP_MODE"] = True
         self.assertEqual(self.client.get("/").location, "/register")
         self.sign_in()
         self.assertEqual(self.client.get("/register").location, "/login")
-        self.assertEqual(self.client.get("/dashboard").location, "/desktop/camera")
+        self.assertIn("Add your first camera", self.client.get("/dashboard").text)
         self.assertEqual(self.client.get("/manage_camera").location, "/desktop/camera")
+        for path in ("/notifications", "/analytics", "/complaints", "/upload", "/face_auth", "/chatbot", "/about"):
+            self.assertEqual(self.client.get(path).status_code, 200, path)
         stream = "http://192.168.1.40:8080/video"
         with patch("models.desktop_camera.read_preview", return_value="640 × 480") as preview:
-            tested = self.post("/desktop/camera", "/desktop/camera", source=stream, action="test")
+            tested = self.post("/desktop/camera", "/desktop/camera", source_kind="ip",
+                               source_ip="192.168.1.40", source_port="8080", action="test")
             self.assertIn("Camera connected", tested.text)
             with app.app_context():
                 self.assertEqual(Camera.query.count(), 0)
-            saved = self.post("/desktop/camera", "/desktop/camera", source=stream, action="save", fire="on")
+            saved = self.post("/desktop/camera", "/desktop/camera", source="192.168.1.40:8080",
+                              action="save", fire="on", pose="on")
             self.assertEqual(saved.location, "/dashboard")
             preview.assert_called_with(stream)
-            self.assertIn("video_feed/Network%20camera", self.client.get("/dashboard").text)
+            self.assertIn("video_feed/Network%20camera%201", self.client.get("/dashboard").text)
             saved = self.post("/desktop/camera", "/desktop/camera", source="0", action="save")
-            self.assertEqual(saved.location, "/dashboard")
+            self.assertEqual(saved.location, "/desktop/camera")
+            duplicate = self.post("/desktop/camera", "/desktop/camera", source="0", action="save")
+            self.assertEqual(duplicate.status_code, 422)
+            edit = "/desktop/camera?edit=1"
+            self.assertIn(stream, self.client.get(edit).text)
+            preview.reset_mock()
+            saved = self.post(edit, edit, source=stream, action="save", pose="on")
+            self.assertEqual(saved.location, "/desktop/camera")
+            preview.assert_not_called()
         with app.app_context():
+            self.assertEqual([camera.Cam_id for camera in Camera.query.order_by(Camera.id)], ["Network camera 1", "0"])
+            self.assertTrue(db.session.get(Camera, 1).pose_alert)
+            self.assertEqual(DesktopCameraStream.query.one().url, stream)
+        self.assertEqual(self.post("/delete_camera/1", "/desktop/camera").location, "/manage_camera")
+        with app.app_context():
+            self.assertEqual(DesktopCameraStream.query.count(), 0)
             self.assertEqual(Camera.query.one().Cam_id, "0")
+
+    def test_desktop_legacy_camera_can_be_edited(self):
+        app.config["DESKTOP_MODE"] = True
+        self.sign_in()
+        old_url = "http://192.168.1.40:8080/video"
+        with app.app_context():
+            db.session.add(Camera(user_id=1, Cam_id="Network camera"))
+            db.session.add(DesktopCameraSource(user_id=1, url=old_url))
+            db.session.commit()
+        edit = "/desktop/camera?edit=1"
+        self.assertIn(old_url, self.client.get(edit).text)
+        result = self.post(edit, edit, source=old_url, action="save", pose="on")
+        self.assertEqual(result.location, "/desktop/camera")
+        with app.app_context():
             self.assertEqual(DesktopCameraSource.query.count(), 0)
+            self.assertEqual(DesktopCameraStream.query.one().url, old_url)
+            self.assertEqual(Camera.query.one().Cam_id, "Network camera")
 
     def test_desktop_blocks_unavailable_and_nonlocal_sources(self):
         app.config["DESKTOP_MODE"] = True
