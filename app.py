@@ -280,15 +280,26 @@ def send_alert_message():
 @app.route('/dashboard')
 @login_required
 def dash_page():
-    cameras = Camera.query.filter_by(user_id=current_user.id).all()
-    logging.info(f"Dashboard accessed by user {current_user.username}.")
-    return render_template('dash.html', cameras=cameras)
+    cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
+    active_checks = sum(bool(flag) for camera in cameras for flag in (
+        camera.fire_detection, camera.pose_alert, camera.restricted_zone, camera.safety_gear_detection,
+    ))
+    alerts = Alert.query.filter_by(user_id=current_user.id)
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    return render_template("dash.html", cameras=cameras, active_checks=active_checks,
+                           recent_alerts=alerts.filter(Alert.date_time.is_not(None)).order_by(Alert.date_time.desc()).limit(5).all(),
+                           incidents_today=alerts.filter(Alert.date_time >= today).count(),
+                           report_count=complaint.query.filter_by(user_id=current_user.id).count())
 
 @app.route('/manage_camera')
 @login_required
 def manage_cam_page():
-    cameras = Camera.query.filter_by(user_id=current_user.id).all()
-    return render_template('manage_cam.html', cameras=cameras)
+    cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
+    editing_id = request.args.get("edit", type=int)
+    editing = next((camera for camera in cameras if camera.id == editing_id), None)
+    if editing_id is not None and editing is None:
+        abort(404)
+    return render_template("manage_cam.html", cameras=cameras, editing=editing)
 
 @app.route('/get_cam_details', methods=['POST'])
 @login_required

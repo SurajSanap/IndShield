@@ -1,0 +1,32 @@
+{% set items = [
+    ('dash_page', 'Overview', '◈'),
+    ('manage_cam_page', 'Cameras', '▣'),
+    ('notifications', 'Incidents', '◇'),
+    ('analytics', 'Analytics', '▥'),
+    ('complaint_page', 'Reports', '▤'),
+    ('upload', 'Motion analysis', '∿'),
+    ('face_auth_page', 'Employee recognition', '◎'),
+    ('chatbot', 'Safety assistant', '✦')
+] %}
+<aside id="workspace-menu" class="workspace-nav">
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true">◈</span>IndShield</a>
+    <nav aria-label="Workspace">
+        {% for endpoint, label, icon in items %}
+            {% if loop.index in (1, 6) %}
+            <div class="nav-group">{{ 'Monitoring' if loop.first else 'Tools' }}</div>
+            {% endif %}
+            {% set active = request.endpoint == endpoint or
+                (endpoint == 'face_auth_page' and request.endpoint in ('upload_employee_route', 'manage_employees_route')) %}
+            <a class="nav-link{{ ' current' if active else '' }}" href="{{ url_for(endpoint) }}"{% if active %} aria-current="page"{% endif %}>
+                <span class="nav-icon" aria-hidden="true">{{ icon }}</span>{{ label }}
+            </a>
+        {% endfor %}
+    </nav>
+    <div class="nav-footer">
+        <a class="nav-link" href="{{ url_for('about') }}"><span class="nav-icon" aria-hidden="true">ⓘ</span>About IndShield</a>
+        <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button class="nav-link" type="submit"><span class="nav-icon" aria-hidden="true">↪</span>Sign out</button>
+        </form>
+    </div>
+</aside>

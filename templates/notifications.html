@@ -1,78 +1,29 @@
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
-    <link href="/static/css/notifications_complaint.css" rel="stylesheet">
-
-    <link href="https://cdn.lineicons.com/4.0/lineicons.css" rel="stylesheet" />
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/css/bootstrap.min.css" rel="stylesheet"
-        integrity="sha384-KK94CHFLLe+nY2dmCWGMq91rCGa5gtU4mk92HdvYe+M/SXH301p5ILy+dN9+nJOZ" crossorigin="anonymous">
-    <link rel="stylesheet" href="static/css/style_dash.css">
-
-    <title>Notifications</title>
-</head>
-
-<body>
-    <div class="wrapper">
-        {% include 'sidebar.html' %}
-        <div class="container">
-          <h1>Notification</h1>
-
-          {% if alerts|length==0 %}
-
-          <div class="alert alert-dark" role="alert">
-                  No Alerts Found!!
-          </div>
- 
-          {% else %}
-            <div class="row">
-              <div class="col-12">
-
-                <table class="table table-image">
-                  <thead>
-                    <tr>
-                      <th scope="col">Slno</th>
-                      <th scope="col">Snapshot</th>
-                      <th scope="col">Alert Type</th>
-                      <th scope="col">Date</th>
-                      <th scope="col">Time</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {% for alert in alerts %}
-                    <tr>
-                      <th scope="row">{{ loop.index }}</th>
-                      <td class="w-25">
-                        {% if alert.id in snapshots %}<img src="data:image/jpeg;base64,{{ snapshots[alert.id] }}" class="img-fluid img-thumbnail" alt="Incident snapshot">{% endif %}
-                      </td>
-                      <td>{{ alert.alert_type }}</td>
-                      <td>{{ alert.date_time.strftime('%Y-%m-%d') }}</td>
-                      <td>{{ alert.date_time.strftime('%H:%M:%S') }}</td>
-                      <td>
-                        <form action="{{ url_for('delete_notification', id=alert.id) }}" method="post">
-<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-<button type="submit" class="btn btn-outline-secondary btn-sm">Delete</button></form>
-                    </td>
-                    </tr>
-                    {% endfor %}
-                    {% endif %}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+{% extends 'base.html' %}
+{% from 'workspace_parts.html' import csrf, empty %}
+{% set workspace = true %}
+{% set page_name = 'Incidents' %}
+{% block title %}Incidents · IndShield{% endblock %}
+{% block content %}
+<header class="page-heading"><div><h1>Incidents</h1><p>Review recorded alerts and camera snapshots.</p></div></header>
+<section class="panel">
+    {% if alerts %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Event</th><th scope="col">Recorded</th><th scope="col">Snapshot</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+            {% for alert in alerts %}
+            <tr>
+                <th scope="row">{{ alert.alert_type }}</th>
+                <td>{% if alert.date_time %}<time datetime="{{ alert.date_time.isoformat() }}">{{ alert.date_time.strftime('%d %b %Y · %H:%M') }}</time>{% else %}—{% endif %}</td>
+                <td>{% if alert.id in snapshots %}<img class="table-thumb" loading="lazy" src="data:image/jpeg;base64,{{ snapshots[alert.id] }}" alt="Snapshot for {{ alert.alert_type }}">{% else %}—{% endif %}</td>
+                <td><form method="post" action="{{ url_for('delete_notification', id=alert.id) }}">{{ csrf() }}<button class="btn btn-danger" type="submit">Delete</button></form></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
-    
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/js/bootstrap.bundle.min.js"
-        integrity="sha384-ENjdO4Dr2bkBIFxQpeoTz1HIcje39Wm4jDKdf19U8gI4ddQ3GYNS7NTKfAdVQSZe"
-        crossorigin="anonymous"></script>
-    <script src="static/js/script_dash.js"></script>
-</body>
-
-</html>
+    {% else %}
+    {{ empty('◇', 'No incidents recorded', 'Confirmed camera alerts will appear here.') }}
+    {% endif %}
+</section>
+{% endblock %}

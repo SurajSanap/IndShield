@@ -1,0 +1,26 @@
+{% macro csrf() -%}
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro identity(camera) -%}
+{% if camera.Cam_id.isdecimal() %}Camera {{ camera.Cam_id }}{% else %}{{ camera.Cam_id }}{% endif %}
+{%- endmacro %}
+
+{% macro checks(camera) -%}
+{% for enabled, label in [(camera.fire_detection, 'Fire'), (camera.pose_alert, 'Emergency pose'),
+    (camera.restricted_zone, 'Restricted zones'), (camera.safety_gear_detection, 'PPE')] %}
+    {% if enabled %}<span class="tag">{{ label }}</span>{% endif %}
+{% endfor %}
+{% if not (camera.fire_detection or camera.pose_alert or camera.restricted_zone or camera.safety_gear_detection) %}
+    <span class="muted">No checks enabled</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro empty(icon, title, text) -%}
+<div class="empty-state">
+    <span class="empty-icon" aria-hidden="true">{{ icon }}</span>
+    <h3>{{ title }}</h3>
+    <p>{{ text }}</p>
+    {% if caller is defined %}{{ caller() }}{% endif %}
+</div>
+{%- endmacro %}
