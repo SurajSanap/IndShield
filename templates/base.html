@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111617">
+    <title>{% block title %}IndShield{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
+    <script src="{{ url_for('static', filename='js/workspace.js') }}" defer></script>
+    {% block head %}{% endblock %}
+</head>
+<body class="{{ 'workspace' if workspace else 'public' }}">
+    <a class="skip-link" href="#main">Skip to content</a>
+    {% if workspace %}
+    {% include 'workspace_nav.html' %}
+    <div class="workspace-main">
+        <header class="topbar">
+            <button class="btn btn-icon nav-toggle" type="button" aria-controls="workspace-menu" aria-expanded="false" data-menu-toggle>
+                <span aria-hidden="true">☰</span><span class="sr-only">Menu</span>
+            </button>
+            <div class="breadcrumbs"><span>Workspace</span><span aria-hidden="true">/</span><strong>{{ page_name }}</strong></div>
+            <a class="topbar-profile" href="{{ url_for('dash_page') }}" aria-label="{{ current_user.username }}'s workspace">
+                <span class="avatar">{{ current_user.username[:1]|upper }}</span>
+                <span>{{ current_user.username }}</span>
+            </a>
+        </header>
+    {% else %}
+    <header class="public-nav">
+        <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark" aria-hidden="true">◈</span>IndShield</a>
+        <nav aria-label="Main">
+            <a class="public-about" href="{{ url_for('about') }}">About</a>
+            {% if current_user.is_authenticated %}
+            <a class="btn btn-primary" href="{{ url_for('dash_page') }}">Open workspace <span aria-hidden="true">↗</span></a>
+            {% else %}
+            <a href="{{ url_for('login') }}">Sign in</a>
+            <a class="btn btn-primary" href="{{ url_for('register') }}">Get started <span aria-hidden="true">↗</span></a>
+            {% endif %}
+        </nav>
+    </header>
+    {% endif %}
+        <main id="main" class="{{ 'content' if workspace else 'public-main' }}" tabindex="-1">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                <div class="messages" aria-live="polite">
+                    {% for category, message in messages %}
+                    <div class="notice {{ 'notice-error' if category == 'error' else '' }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            {% endwith %}
+            {% block content %}{% endblock %}
+        </main>
+    {% if workspace %}</div>{% endif %}
+</body>
+</html>

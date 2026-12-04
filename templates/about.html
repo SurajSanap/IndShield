@@ -1,67 +1,14 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>About Us</title>
-    <link rel="stylesheet" href="/static/css/about.css">
-    <script src="https://kit.fontawesome.com/ec53c9ed31.js" crossorigin="anonymous"></script>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    
-    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.lineicons.com/4.0/lineicons.css" rel="stylesheet" />
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/css/bootstrap.min.css" rel="stylesheet"
-        integrity="sha384-KK94CHFLLe+nY2dmCWGMq91rCGa5gtU4mk92HdvYe+M/SXH301p5ILy+dN9+nJOZ" crossorigin="anonymous">
-    <link rel="stylesheet" href="static/css/style_dash.css">
-
-</head>
-<body>
-
-    {% include 'sidebar.html' %}
-    <div class="container">
-        <h1>Project Showcase</h1>
-        
-        <div class="product-showcase">
-            <div class="product">
-                <img src="indshield_product_image.jpg" alt="IndShield Product">
-                <h2>IndShield: Enhancing Industrial Safety</h2>
-                <p>IndShield is a web application that integrates cutting-edge technologies to ensure enhanced safety in industrial environments, offering real-time monitoring, emergency alerts, and advanced safety protocols.</p>
-                <a href="https://github.com/yourusername/indshield" target="_blank"><i class="fa fa-link"></i> Learn More</a>
-            </div>
-        </div>
-
-        <div class="about-me">
-            <h1>About Me</h1>
-            <p>Hi! I'm Suraj Sanap, a passionate developer with expertise in AI, Machine Learning, and building web applications. I love solving real-world problems using innovative technologies.</p>
-            <p>Connect with me:</p>
-            <ul>
-                <li><a href="https://github.com/surajsanap" target="_blank">GitHub</a></li>
-                <li><a href="https://linkedin.com/in/surajsanap" target="_blank">LinkedIn</a></li>
-            </ul>
-        </div>
-
-        <div class="contributors">
-            <h1>Contributors</h1>
-            <p>A big thank you to all the contributors who made this project possible!</p>
-            <div class="contributor">
-                <a href="https://github.com/SurajSanap" target="_blank">
-                    <img src="https://via.placeholder.com/150" alt="Contributor 1">
-                    <p>Contributor 1</p>
-                </a>
-            </div>
-            <div class="contributor">
-                <a href="https://github.com/contributor2" target="_blank">
-                    <img src="https://via.placeholder.com/150" alt="Contributor 2">
-                    <p>Contributor 2</p>
-                </a>
-            </div>
-            <!-- Add more contributors as needed -->
-        </div>
-
-       
-    </div>
-
-    <script src="/static/js/about.js"></script>
-</body>
-</html>
+{% extends 'base.html' %}
+{% set workspace = current_user.is_authenticated %}
+{% set page_name = 'About' %}
+{% block title %}About · IndShield{% endblock %}
+{% block content %}
+<header class="page-heading"><div><h1>About IndShield</h1><p>An open-source project for industrial safety monitoring.</p></div>
+    <a class="btn btn-primary" href="https://github.com/SurajSanap/IndShield">View on GitHub <span aria-hidden="true">↗</span></a>
+</header>
+<div class="card-list">
+    <section class="panel"><h2>The project</h2><p>IndShield brings camera monitoring, incident review, workplace reports, and equipment motion analysis into a single workspace.</p></section>
+    <section class="panel"><h2>Maintainer</h2><p>Suraj Sanap</p><a class="text-link" href="https://github.com/SurajSanap">GitHub profile <span aria-hidden="true">↗</span></a></section>
+    <section class="panel"><h2>Contribute</h2><p>Report an issue or see who has contributed to the project.</p><div class="actions"><a class="text-link" href="https://github.com/SurajSanap/IndShield/issues">Issues</a><a class="text-link" href="https://github.com/SurajSanap/IndShield/graphs/contributors">Contributors</a></div></section>
+</div>
+{% endblock %}
