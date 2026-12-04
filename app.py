@@ -7,10 +7,12 @@ import tempfile
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from io import BytesIO, StringIO
 from ipaddress import IPv4Address
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template,
@@ -27,20 +29,26 @@ from dotenv import load_dotenv
 from assistant_service import DEFAULT_MODEL, AssistantLimiter, gemini_answer, local_answer
 from models.checkpoints import FACE_CHECKPOINTS
 
-load_dotenv(Path(__file__).with_name(".env"))
+desktop_data = os.getenv("INDSHIELD_DESKTOP_DATA")
+if not desktop_data:
+    load_dotenv(Path(__file__).with_name(".env"))
 logging.basicConfig(level=logging.INFO)
 
-app = Flask(__name__)
+app = Flask(__name__, instance_path=str(Path(desktop_data).resolve()) if desktop_data else None)
 app.config.update(
-    SECRET_KEY=os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32),
-    SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///user.db"),
+    DESKTOP_MODE=bool(desktop_data),
+    SECRET_KEY=(os.getenv("INDSHIELD_DESKTOP_SESSION_KEY") if desktop_data else os.getenv("FLASK_SECRET_KEY"))
+        or secrets.token_hex(32),
+    SQLALCHEMY_DATABASE_URI="sqlite:///user.db" if desktop_data else os.getenv("DATABASE_URL", "sqlite:///user.db"),
     UPLOAD_FOLDER=Path(app.instance_path) / "videos",
     MAX_CONTENT_LENGTH=100 * 1024 * 1024,
     SESSION_COOKIE_SAMESITE="Lax",
-    SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE") == "1",
-    CAMERA_SOURCES=json.loads(os.getenv("INDSHIELD_CAMERA_SOURCES", "{}")),
-    OPEN_REGISTRATION=os.getenv("INDSHIELD_OPEN_REGISTRATION", "1") == "1",
-    GEMINI_API_KEY=os.getenv("GEMINI_API_KEY", ""),
+    SESSION_COOKIE_NAME="indshield_desktop_session" if desktop_data else "session",
+    SESSION_COOKIE_SECURE=not desktop_data and os.getenv("SESSION_COOKIE_SECURE") == "1",
+    TRUSTED_HOSTS=["127.0.0.1"] if desktop_data else None,
+    CAMERA_SOURCES={} if desktop_data else json.loads(os.getenv("INDSHIELD_CAMERA_SOURCES", "{}")),
+    OPEN_REGISTRATION=bool(desktop_data) or os.getenv("INDSHIELD_OPEN_REGISTRATION", "1") == "1",
+    GEMINI_API_KEY="" if desktop_data else os.getenv("GEMINI_API_KEY", ""),
     GEMINI_MODEL=os.getenv("GEMINI_MODEL") or DEFAULT_MODEL,
 )
 
@@ -102,6 +110,12 @@ class Camera(db.Model):
     safety_gear_detection = db.Column(db.Boolean, default=False)
     region = db.Column(db.Boolean, default=False)
 
+
+class DesktopCameraSource(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    url = db.Column(db.String(2048), nullable=False)
+
+
 class Alert(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
@@ -136,6 +150,15 @@ class Employee(db.Model):
 
 assistant_limiter = AssistantLimiter()
 sms_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire-sms")
+desktop_registration_lock = Lock()
+DESKTOP_NETWORK_CAMERA = "Network camera"
+
+
+@app.template_global()
+def registration_open():
+    return app.config["OPEN_REGISTRATION"] and (
+        not app.config["DESKTOP_MODE"] or User.query.first() is None
+    )
 
 
 def camera_source(camera_id):
@@ -143,6 +166,9 @@ def camera_source(camera_id):
         return None
     if camera_id.isascii() and camera_id.isdecimal() and len(camera_id) <= 2:
         return int(camera_id)
+    if app.config["DESKTOP_MODE"] and camera_id == DESKTOP_NETWORK_CAMERA:
+        camera = db.session.get(DesktopCameraSource, current_user.id)
+        return camera.url if camera is not None else None
     return app.config["CAMERA_SOURCES"].get(camera_id)
 
 
@@ -183,6 +209,10 @@ def resolve_camera_address(address, port, choices):
 # Routes
 @app.route('/')
 def index():
+    if app.config["DESKTOP_MODE"]:
+        if current_user.is_authenticated:
+            return redirect(url_for("dash_page"))
+        return redirect(url_for("register" if registration_open() else "login"))
     return render_template('index.html')
 
 @app.route('/login_page')
@@ -211,7 +241,12 @@ def login():
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-    if not app.config["OPEN_REGISTRATION"]:
+    with desktop_registration_lock if app.config["DESKTOP_MODE"] else nullcontext():
+        return register_account()
+
+
+def register_account():
+    if not registration_open():
         flash("Registration is closed. Contact your workspace administrator.")
         return redirect(url_for("login"))
     if request.method == 'POST':
@@ -318,6 +353,8 @@ def fire_detected():
     return jsonify(message="Fire report saved."), 201
 
 def send_alert_message():
+    if app.config["DESKTOP_MODE"]:
+        return
     settings = [os.getenv(name) for name in (
         "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER", "ADMIN_PHONE_NUMBER",
     )]
@@ -340,6 +377,8 @@ def send_alert_message():
 @login_required
 def dash_page():
     cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
+    if app.config["DESKTOP_MODE"] and not cameras:
+        return redirect(url_for("desktop_camera"))
     active_checks = sum(bool(flag) for camera in cameras for flag in (
         camera.fire_detection, camera.pose_alert, camera.restricted_zone, camera.safety_gear_detection,
     ))
@@ -353,7 +392,59 @@ def dash_page():
 @app.route('/manage_camera')
 @login_required
 def manage_cam_page():
+    if app.config["DESKTOP_MODE"]:
+        return redirect(url_for("desktop_camera"))
     return render_camera_settings(editing_id=request.args.get("edit", type=int))
+
+
+@app.route("/desktop/camera", methods=["GET", "POST"])
+@login_required
+def desktop_camera():
+    if not app.config["DESKTOP_MODE"]:
+        abort(404)
+    camera = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).first()
+    saved = db.session.get(DesktopCameraSource, current_user.id)
+    value = str(camera_source(camera.Cam_id) or "0") if camera else "0"
+    checked = {
+        "fire": bool(camera and camera.fire_detection),
+        "gear": bool(camera and camera.safety_gear_detection),
+        "zone": bool(camera and camera.restricted_zone),
+    }
+    resolution = error = None
+    if request.method == "POST":
+        from models.desktop_camera import parse_source, read_preview
+
+        value = request.form.get("source", "").strip()[:2049]
+        checked = {name: name in request.form for name in checked}
+        try:
+            source = parse_source(value)
+            resolution = read_preview(source)
+            if not resolution:
+                error = "No video frame received. Check that the camera is on and reachable, then try again."
+        except ValueError as failure:
+            error = str(failure)
+        if not error and request.form.get("action") == "save":
+            if camera is None:
+                camera = Camera(user_id=current_user.id)
+                db.session.add(camera)
+            camera.fire_detection = checked["fire"]
+            camera.safety_gear_detection = checked["gear"]
+            camera.restricted_zone = checked["zone"]
+            if isinstance(source, str):
+                camera.Cam_id = DESKTOP_NETWORK_CAMERA
+                if saved is None:
+                    saved = DesktopCameraSource(user_id=current_user.id)
+                    db.session.add(saved)
+                saved.url = source
+            else:
+                camera.Cam_id = str(source)
+                if saved is not None:
+                    db.session.delete(saved)
+            db.session.commit()
+            flash("Camera saved.", "success")
+            return redirect(url_for("dash_page"))
+    return render_template("desktop_camera.html", value=value, checked=checked, resolution=resolution,
+                           error=error, editing=bool(camera)), 422 if error else 200
 
 
 def render_camera_settings(editing_id=None, draft=None, source_error=None):
@@ -369,6 +460,8 @@ def render_camera_settings(editing_id=None, draft=None, source_error=None):
 @app.route('/get_cam_details', methods=['POST'])
 @login_required
 def getting_cam_details():
+    if app.config["DESKTOP_MODE"]:
+        abort(404)
     camid = request.form.get("Cam_id", "").strip()
     fire_bool = "fire" in request.form
     pose_bool = "pose_alert" in request.form
