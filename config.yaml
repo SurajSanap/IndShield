@@ -1,13 +1,20 @@
+device: cpu
+image_size: 640
 fire_model: models/fire.pt
-fire_confidence: 0.80
+fire_confidence: 0.60
+fire_classes: [Fire]
 
 gear_model: models/gear.pt
-gear_confidence: 0.85
-gear_classes:
-  helmet: 2
-  vest: 3
-  boots: 4
+gear_confidence: 0.45
+gear_classes: [Hardhat, Mask, Safety Vest, NO-Hardhat, NO-Mask, NO-Safety Vest]
 
 people_model: models/yolov8n.pt
 people_confidence: 0.45
-people_region: null
+people_classes: [person]
+# Optional polygons per camera ID. Each point is [x, y] normalized to 0–1.
+people_regions: {}
+
+pose_model: instance/checkpoints/yolo26n-pose.pt
+pose_confidence: 0.50
+pose_hold_seconds: 5
+confirmation_frames: 3
