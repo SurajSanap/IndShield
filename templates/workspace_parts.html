@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro identity(camera) -%}
-{% if camera.Cam_id.isdecimal() %}Camera {{ camera.Cam_id }}{% else %}{{ camera.Cam_id }}{% endif %}
+{% if not camera.Cam_id %}Unconfigured camera{% elif camera.Cam_id.isdecimal() %}Camera {{ camera.Cam_id }}{% else %}{{ camera.Cam_id }}{% endif %}
 {%- endmacro %}
 
 {% macro checks(camera) -%}

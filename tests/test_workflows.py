@@ -1,6 +1,7 @@
 import os
 import re
 import unittest
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,12 +9,13 @@ from unittest.mock import Mock, patch
 
 os.environ["DATABASE_URL"] = "sqlite://"
 
-from app import Alert, app, db, persist_incident
+from app import Alert, Employee, app, db, persist_incident
 
 
 class CoreWorkflowsTest(unittest.TestCase):
     def setUp(self):
-        app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False, CAMERA_SOURCES={})
+        app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False, CAMERA_SOURCES={},
+                          OPEN_REGISTRATION=True, GEMINI_API_KEY="")
         with app.app_context():
             db.create_all()
         self.addCleanup(self.reset_db)
@@ -86,6 +88,66 @@ class CoreWorkflowsTest(unittest.TestCase):
         self.assertTrue(persist_incident(1, "loading-bay", "Fire detected", b"snapshot"))
         with app.app_context():
             self.assertEqual(Alert.query.count(), 2)
+
+    def test_analytics_is_private_and_exports_only_the_last_week(self):
+        self.assertEqual(self.client.get("/analytics").status_code, 302)
+        self.sign_in()
+        now = datetime.now()
+        with app.app_context():
+            db.session.add_all([
+                Alert(user_id=1, date_time=now, alert_type="Restricted zone entry"),
+                Alert(user_id=1, date_time=now - timedelta(days=8), alert_type="Old entry"),
+                Alert(user_id=2, date_time=now, alert_type="Other account entry"),
+            ])
+            db.session.commit()
+        page = self.client.get("/analytics")
+        self.assertIn("Restricted zone entry", page.text)
+        self.assertNotIn("Other account entry", page.text)
+        export = self.client.get("/analytics/export.csv")
+        self.assertIn(f"{now.date()},Restricted zone entry,1", export.text)
+        self.assertNotIn("Other account entry", export.text)
+        self.assertNotIn("Old entry", export.text)
+
+    def test_chat_has_an_account_only_local_fallback(self):
+        self.assertEqual(self.client.get("/chatbot").status_code, 302)
+        self.sign_in()
+        token = self.token("/chatbot")
+        with patch("app.assistant_limiter.allow", return_value=True):
+            response = self.client.post("/chatbot/api", json={"message": "How do I add a camera?"},
+                                        headers={"X-CSRF-Token": token})
+            self.assertEqual(response.json["source"], "local")
+            self.assertIn("webcam", response.json["response"])
+            app.config["GEMINI_API_KEY"] = "test-token"
+            with patch("app.gemini_answer", return_value="Open Cameras.") as assistant:
+                response = self.client.post("/chatbot/api", json={"message": "How do I add a camera?"},
+                                            headers={"X-CSRF-Token": token})
+                self.assertEqual(response.json["source"], "gemini")
+                assistant.assert_called_once()
+        self.assertEqual(self.client.post("/chatbot/api", json={"message": "cameras"}).status_code, 400)
+
+    def test_employee_enrollment_and_deletion_are_account_owned(self):
+        self.sign_in()
+        with (patch("app.recognition_ready", return_value=True),
+              patch("models.face_auth.FaceEngine") as engine):
+            engine.return_value.enroll.return_value = bytes(512)
+            response = self.post("/upload_employee", "/upload_employee", name="Test employee", consent="on",
+                                 image=(BytesIO(b"portrait"), "portrait.jpg"))
+            self.assertEqual(response.location, "/manage_employees")
+        self.assertIn("Test employee", self.client.get("/manage_employees").text)
+        self.post("/logout", "/dashboard")
+        self.sign_in("second")
+        self.assertNotIn("Test employee", self.client.get("/manage_employees").text)
+        self.assertEqual(self.post("/employees/1/delete", "/dashboard").status_code, 404)
+        self.post("/logout", "/dashboard")
+        self.post("/login", "/login", email="operator@example.com", password="workshop-pass")
+        self.assertEqual(self.post("/employees/1/delete", "/manage_employees").status_code, 302)
+        with app.app_context():
+            self.assertEqual(Employee.query.count(), 0)
+
+    def test_registration_can_be_closed(self):
+        app.config["OPEN_REGISTRATION"] = False
+        self.assertEqual(self.client.get("/register").location, "/login")
+        self.assertNotIn("Get started", self.client.get("/").text)
 
     def test_feed_closes_capture_and_reports_offline(self):
         import numpy as np

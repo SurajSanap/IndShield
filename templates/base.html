@@ -33,7 +33,9 @@
             <a class="btn btn-primary" href="{{ url_for('dash_page') }}">Open workspace <span aria-hidden="true">↗</span></a>
             {% else %}
             <a href="{{ url_for('login') }}">Sign in</a>
+            {% if config.OPEN_REGISTRATION %}
             <a class="btn btn-primary" href="{{ url_for('register') }}">Get started <span aria-hidden="true">↗</span></a>
+            {% endif %}
             {% endif %}
         </nav>
     </header>

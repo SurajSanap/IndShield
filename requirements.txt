@@ -6,6 +6,7 @@ python-dotenv>=1,<2
 PyYAML>=6,<7
 requests>=2.32.4,<3
 numpy>=2,<3
+Pillow>=11,<14
 opencv-python>=4.13.0.92,<6
 torch>=2.6,<3
 torchvision>=0.21,<1
