@@ -4,6 +4,11 @@
 {% set page_name = 'Reports' %}
 {% block title %}Reports · IndShield{% endblock %}
 {% block content %}
+{% if config.DESKTOP_MODE %}
+<header class="page-heading"><div><h1>Workplace reports</h1><p>Submit and review reports on this PC.</p></div>
+    <a class="btn btn-primary" href="{{ url_for('complaint_form', id=user.id) }}">New report</a>
+</header>
+{% else %}
 <header class="page-heading"><div><h1>Workplace reports</h1><p>Review submissions and share your public reporting form with your organization.</p></div>
     <a class="btn" href="{{ url_for('complaint_form', id=user.id) }}">Open report form <span aria-hidden="true">↗</span></a>
 </header>
@@ -14,6 +19,7 @@
         <button class="btn" type="button" data-copy="report-link">Copy link</button>
     </div>
 </section>
+{% endif %}
 <section class="panel">
     {% if complaints %}
     <div class="table-wrap">

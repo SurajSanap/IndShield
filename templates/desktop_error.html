@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% set workspace = current_user.is_authenticated %}
+{% set page_name = 'Page unavailable' %}
+{% block title %}Page unavailable · IndShield{% endblock %}
+{% block content %}
+<section class="panel public-form prose">
+    <h1>{{ 'Page unavailable' if error.code == 404 else 'Feature unavailable' }}</h1>
+    <p>{{ 'This page could not be found.' if error.code == 404 else error.description }}</p>
+    <a class="btn btn-primary" href="{{ url_for('index') }}">{{ 'Back to overview' if workspace else 'Open IndShield' }}</a>
+</section>
+{% endblock %}

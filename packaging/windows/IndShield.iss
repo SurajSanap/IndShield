@@ -5,7 +5,7 @@
   #error "OutputFolder must point to the installer output directory."
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.0"
 #endif
 
 [Setup]

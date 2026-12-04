@@ -99,6 +99,9 @@ small { color: var(--muted); }
     min-height: 4rem; display: flex; align-items: center; justify-content: space-between; gap: .85rem;
     padding: .56rem clamp(1rem, 3.4vw, 2.75rem); border-bottom: 1px solid var(--line); background: var(--sidebar);
 }
+.desktop-app .topbar { position: sticky; top: 0; z-index: 4; }
+.desktop-app .topbar-profile { min-width: 0; }
+.desktop-app .topbar-profile span:not(.avatar) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .breadcrumbs { display: flex; gap: .55rem; align-items: center; color: var(--muted); font-size: .88rem; }
 .breadcrumbs strong { color: var(--text); font-weight: 600; }
 .topbar-profile { display: flex; gap: .58rem; align-items: center; color: var(--text); font-size: .85rem; }
@@ -283,12 +286,12 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
     .workspace { display: block; }
     .workspace-nav {
         position: fixed; z-index: 5; top: 4rem; bottom: 0; left: 0; width: min(18rem, 85vw);
-        height: auto; min-height: 0; visibility: hidden; transform: translateX(-100%);
-        transition: transform .24s ease, visibility .24s;
+        height: auto; min-height: 0; visibility: hidden; opacity: 0; pointer-events: none;
+        transition: opacity .2s ease;
     }
-    .workspace-nav.open { visibility: visible; transform: translateX(0); box-shadow: 25px 0 60px #0008; }
+    .workspace-nav.open { visibility: visible; opacity: 1; pointer-events: auto; box-shadow: 25px 0 60px #0008; }
     .workspace-nav .brand { display: none; }
-    .topbar { position: sticky; z-index: 6; top: 0; justify-content: flex-start; }
+    .topbar, .desktop-app .topbar { position: sticky; z-index: 6; top: 0; justify-content: flex-start; }
     .nav-toggle { display: inline-flex; flex: 0 0 2.65rem; }
     .topbar-profile { margin-left: auto; }
     .topbar-profile span:not(.avatar), .breadcrumbs > span, .public-about { display: none; }

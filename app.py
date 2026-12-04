@@ -24,7 +24,7 @@ from flask_login import LoginManager, UserMixin, login_user, login_required, log
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 from assistant_service import DEFAULT_MODEL, AssistantLimiter, gemini_answer, local_answer
 from models.checkpoints import FACE_CHECKPOINTS
@@ -32,6 +32,7 @@ from models.checkpoints import FACE_CHECKPOINTS
 desktop_data = os.getenv("INDSHIELD_DESKTOP_DATA")
 if not desktop_data:
     load_dotenv(Path(__file__).with_name(".env"))
+integration_settings = dotenv_values(Path(desktop_data) / ".env") if desktop_data else os.environ
 logging.basicConfig(level=logging.INFO)
 
 app = Flask(__name__, instance_path=str(Path(desktop_data).resolve()) if desktop_data else None)
@@ -48,8 +49,8 @@ app.config.update(
     TRUSTED_HOSTS=["127.0.0.1"] if desktop_data else None,
     CAMERA_SOURCES={} if desktop_data else json.loads(os.getenv("INDSHIELD_CAMERA_SOURCES", "{}")),
     OPEN_REGISTRATION=bool(desktop_data) or os.getenv("INDSHIELD_OPEN_REGISTRATION", "1") == "1",
-    GEMINI_API_KEY="" if desktop_data else os.getenv("GEMINI_API_KEY", ""),
-    GEMINI_MODEL=os.getenv("GEMINI_MODEL") or DEFAULT_MODEL,
+    GEMINI_API_KEY=integration_settings.get("GEMINI_API_KEY") or "",
+    GEMINI_MODEL=integration_settings.get("GEMINI_MODEL") or DEFAULT_MODEL,
 )
 
 db = SQLAlchemy(app)
@@ -87,6 +88,14 @@ def upload_too_large(_error):
     return "This request exceeds the size limit.", 413
 
 
+@app.errorhandler(404)
+@app.errorhandler(503)
+def workspace_error(error):
+    if not app.config["DESKTOP_MODE"]:
+        return error
+    return render_template("desktop_error.html", error=error), error.code
+
+
 @login_manager.user_loader
 def load_user(user_id):
     if user_id.isdecimal():
@@ -112,7 +121,13 @@ class Camera(db.Model):
 
 
 class DesktopCameraSource(db.Model):
+    # Previously the Windows app stored one stream per operator.
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    url = db.Column(db.String(2048), nullable=False)
+
+
+class DesktopCameraStream(db.Model):
+    camera_id = db.Column(db.Integer, db.ForeignKey("camera.id"), primary_key=True)
     url = db.Column(db.String(2048), nullable=False)
 
 
@@ -151,6 +166,7 @@ class Employee(db.Model):
 assistant_limiter = AssistantLimiter()
 sms_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire-sms")
 desktop_registration_lock = Lock()
+desktop_camera_lock = Lock()
 DESKTOP_NETWORK_CAMERA = "Network camera"
 
 
@@ -166,10 +182,17 @@ def camera_source(camera_id):
         return None
     if camera_id.isascii() and camera_id.isdecimal() and len(camera_id) <= 2:
         return int(camera_id)
-    if app.config["DESKTOP_MODE"] and camera_id == DESKTOP_NETWORK_CAMERA:
-        camera = db.session.get(DesktopCameraSource, current_user.id)
-        return camera.url if camera is not None else None
     return app.config["CAMERA_SOURCES"].get(camera_id)
+
+
+def source_for_camera(camera):
+    if app.config["DESKTOP_MODE"]:
+        stream = db.session.get(DesktopCameraStream, camera.id)
+        if stream is None and camera.Cam_id == DESKTOP_NETWORK_CAMERA:
+            stream = db.session.get(DesktopCameraSource, camera.user_id)
+        if stream is not None:
+            return stream.url
+    return camera_source(camera.Cam_id)
 
 
 def network_camera_choices():
@@ -324,6 +347,8 @@ def download_video(result_id):
 
 @app.route('/<int:id>/submit_complaint_submited', methods=['POST'])
 def submit_complaint_submited(id):
+    if app.config["DESKTOP_MODE"] and current_user.get_id() != str(id):
+        abort(404)
     db.get_or_404(User, id)
     full_name = request.form.get("fullName", "").strip()
     email = request.form.get("email", "").strip()
@@ -353,9 +378,7 @@ def fire_detected():
     return jsonify(message="Fire report saved."), 201
 
 def send_alert_message():
-    if app.config["DESKTOP_MODE"]:
-        return
-    settings = [os.getenv(name) for name in (
+    settings = [integration_settings.get(name) for name in (
         "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER", "ADMIN_PHONE_NUMBER",
     )]
     if not all(settings):
@@ -377,8 +400,6 @@ def send_alert_message():
 @login_required
 def dash_page():
     cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
-    if app.config["DESKTOP_MODE"] and not cameras:
-        return redirect(url_for("desktop_camera"))
     active_checks = sum(bool(flag) for camera in cameras for flag in (
         camera.fire_detection, camera.pose_alert, camera.restricted_zone, camera.safety_gear_detection,
     ))
@@ -393,7 +414,7 @@ def dash_page():
 @login_required
 def manage_cam_page():
     if app.config["DESKTOP_MODE"]:
-        return redirect(url_for("desktop_camera"))
+        return redirect(url_for("desktop_camera", edit=request.args.get("edit", type=int)))
     return render_camera_settings(editing_id=request.args.get("edit", type=int))
 
 
@@ -402,49 +423,82 @@ def manage_cam_page():
 def desktop_camera():
     if not app.config["DESKTOP_MODE"]:
         abort(404)
-    camera = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).first()
-    saved = db.session.get(DesktopCameraSource, current_user.id)
-    value = str(camera_source(camera.Cam_id) or "0") if camera else "0"
+    owned = Camera.query.filter_by(user_id=current_user.id)
+    cameras = owned.order_by(Camera.id).all()
+    editing_id = request.args.get("edit", type=int)
+    camera = owned.filter_by(id=editing_id).first_or_404() if editing_id is not None else None
+    saved_source = source_for_camera(camera) if camera else None
+    value = str(saved_source) if saved_source is not None else ""
     checked = {
         "fire": bool(camera and camera.fire_detection),
         "gear": bool(camera and camera.safety_gear_detection),
         "zone": bool(camera and camera.restricted_zone),
+        "pose": bool(camera and camera.pose_alert),
     }
     resolution = error = None
+    using_ip = request.method == "POST" and request.form.get("source_kind") == "ip"
+    host = request.form.get("source_ip", "").strip()[:16] if using_ip else ""
+    port = request.form.get("source_port", "").strip()[:6] if using_ip else ""
     if request.method == "POST":
         from models.desktop_camera import parse_source, read_preview
 
         value = request.form.get("source", "").strip()[:2049]
         checked = {name: name in request.form for name in checked}
+        action = request.form.get("action")
         try:
+            if using_ip:
+                value = f"{IPv4Address(host)}:{port or '8080'}"
             source = parse_source(value)
-            resolution = read_preview(source)
-            if not resolution:
-                error = "No video frame received. Check that the camera is on and reachable, then try again."
+            if action == "test" or source != saved_source:
+                resolution = read_preview(source)
+                if not resolution:
+                    error = "No video frame received. Check that the camera is on and reachable, then try again."
         except ValueError as failure:
             error = str(failure)
-        if not error and request.form.get("action") == "save":
-            if camera is None:
-                camera = Camera(user_id=current_user.id)
-                db.session.add(camera)
-            camera.fire_detection = checked["fire"]
-            camera.safety_gear_detection = checked["gear"]
-            camera.restricted_zone = checked["zone"]
-            if isinstance(source, str):
-                camera.Cam_id = DESKTOP_NETWORK_CAMERA
-                if saved is None:
-                    saved = DesktopCameraSource(user_id=current_user.id)
-                    db.session.add(saved)
-                saved.url = source
-            else:
-                camera.Cam_id = str(source)
-                if saved is not None:
-                    db.session.delete(saved)
-            db.session.commit()
-            flash("Camera saved.", "success")
-            return redirect(url_for("dash_page"))
+        if not error and action == "save":
+            with desktop_camera_lock:
+                saved_cameras = owned.all()
+                if any(other.id != editing_id and source_for_camera(other) == source for other in saved_cameras):
+                    error = "This camera is already saved. Use Edit to change its settings."
+                else:
+                    save_desktop_camera(camera, source, checked)
+                    flash("Camera saved.", "success")
+                    return redirect(url_for("dash_page") if not cameras else url_for("desktop_camera"))
+    sources = (source_for_camera(saved_camera) for saved_camera in cameras)
+    saved_ips = sorted({address for source in sources
+                        if isinstance(source, str) and (address := urlsplit(source).hostname)})
     return render_template("desktop_camera.html", value=value, checked=checked, resolution=resolution,
-                           error=error, editing=bool(camera)), 422 if error else 200
+                           error=error, editing=camera, cameras=cameras, using_ip=using_ip,
+                           ip=host, port=port, saved_ips=saved_ips), 422 if error else 200
+
+
+def save_desktop_camera(camera, source, checked):
+    if camera is None:
+        camera = Camera(user_id=current_user.id)
+        db.session.add(camera)
+        db.session.flush()
+    existing_id = camera.Cam_id
+    stream = db.session.get(DesktopCameraStream, camera.id)
+    if existing_id == DESKTOP_NETWORK_CAMERA:
+        legacy_source = db.session.get(DesktopCameraSource, camera.user_id)
+        if legacy_source is not None:
+            db.session.delete(legacy_source)
+    if isinstance(source, str):
+        if not existing_id or existing_id.isdecimal():
+            camera.Cam_id = f"Network camera {camera.id}"
+        if stream is None:
+            stream = DesktopCameraStream(camera_id=camera.id)
+            db.session.add(stream)
+        stream.url = source
+    else:
+        camera.Cam_id = str(source)
+        if stream is not None:
+            db.session.delete(stream)
+    camera.fire_detection = checked["fire"]
+    camera.safety_gear_detection = checked["gear"]
+    camera.restricted_zone = checked["zone"]
+    camera.pose_alert = checked["pose"]
+    db.session.commit()
 
 
 def render_camera_settings(editing_id=None, draft=None, source_error=None):
@@ -528,6 +582,8 @@ def complaint_page():
 
 @app.route('/complaint/<int:id>')
 def complaint_form(id):
+    if app.config["DESKTOP_MODE"] and current_user.get_id() != str(id):
+        abort(404)
     user = db.get_or_404(User, id)
     return render_template("complaint_form.html", username=user.username, id=user.id)
 
@@ -565,6 +621,15 @@ def delete_notification(id):
 @app.route('/delete_camera/<int:id>', methods=['POST'])
 @login_required
 def delete_camera(id):
+    if app.config["DESKTOP_MODE"]:
+        camera = Camera.query.filter_by(id=id, user_id=current_user.id).first_or_404()
+        stream = db.session.get(DesktopCameraStream, camera.id)
+        if stream is not None:
+            db.session.delete(stream)
+        if camera.Cam_id == DESKTOP_NETWORK_CAMERA:
+            legacy_source = db.session.get(DesktopCameraSource, camera.user_id)
+            if legacy_source is not None:
+                db.session.delete(legacy_source)
     return delete_owned(Camera, id, "manage_cam_page", "Camera deleted.")
 
 def weekly_incidents(user_id):
@@ -628,7 +693,7 @@ def logout():
 @login_required
 def video_feed(Cam_id):
     camera = Camera.query.filter_by(Cam_id=Cam_id, user_id=current_user.id).first_or_404()
-    source = camera_source(Cam_id)
+    source = source_for_camera(camera)
     if source is None:
         abort(404)
     from models.camera_monitor import open_capture
@@ -673,6 +738,7 @@ def chatbot_api():
         return jsonify(error="Wait a moment before sending another question."), 429
 
     key = gemini_key()
+    desktop = app.config["DESKTOP_MODE"]
     if key:
         history = []
         entries = data.get("history")
@@ -682,12 +748,12 @@ def chatbot_api():
                         and isinstance(item.get("text"), str) and item["text"].strip()):
                     history.append({"role": item["role"], "parts": [{"text": item["text"][:1200]}]})
         try:
-            answer = gemini_answer(key, app.config["GEMINI_MODEL"], message, history)
+            answer = gemini_answer(key, app.config["GEMINI_MODEL"], message, history, desktop=desktop)
             if answer:
                 return jsonify(response=answer, source="gemini")
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             app.logger.warning("Gemini is unavailable. Serving local help.")
-    return jsonify(response=local_answer(message), source="local")
+    return jsonify(response=local_answer(message, desktop=desktop), source="local")
 
 
 def recognition_ready():
@@ -740,7 +806,7 @@ def live_recognition_route():
     if camera_id is None:
         return redirect(url_for("face_auth_page"))
     camera = Camera.query.filter_by(id=camera_id, user_id=current_user.id).first_or_404()
-    source = camera_source(camera.Cam_id)
+    source = source_for_camera(camera)
     if source is None or not recognition_ready():
         abort(503, description="The recognition feed is unavailable.")
     known = db.session.execute(db.select(Employee.name, Employee.embedding)
