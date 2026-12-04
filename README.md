@@ -33,7 +33,11 @@
 
 **IndShield** monitors workplace cameras, records safety incidents, and collects reports. Operators can manage local webcams and network streams, choose which safety checks run on each camera, and inspect video for subtle equipment movement.
 
-The Windows desktop pilot opens the workspace in a dedicated app window. [Windows installer and first-run guide](packaging/windows/README.md)
+### Windows desktop app
+
+[Download IndShieldSetup.exe for Windows x64](https://github.com/SurajSanap/IndShield/releases/download/windows-v0.3.0/IndShieldSetup.exe)
+
+Run the installer, then open **IndShield** from the Start menu. Version 0.3.0 is an unsigned preview. [First-run guide](packaging/windows/README.md) · [Release notes, checksum, and third-party notices](https://github.com/SurajSanap/IndShield/releases/tag/windows-v0.3.0)
 
 <img src="https://user-images.githubusercontent.com/73097560/115834477-dbab4500-a447-11eb-908a-139a6edaec5c.gif" width="100%">
 
