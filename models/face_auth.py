@@ -1,71 +1,83 @@
+"""Local employee enrollment and recognition with OpenCV YuNet and SFace."""
+
+from io import BytesIO
+
 import cv2
-import face_recognition
-import os
-from flask import render_template, request
-from app import db, AuthData
+import numpy as np
+from PIL import Image, UnidentifiedImageError
 
-UPLOAD_FOLDER = "employee_images"
-if not os.path.exists(UPLOAD_FOLDER):
-    os.makedirs(UPLOAD_FOLDER)
+from .camera_monitor import draw_box, mjpeg
+from .checkpoints import FACE_CHECKPOINTS
 
-def capture_face():
-    cap = cv2.VideoCapture(0)  
+EMBEDDING_SIZE = 128
+MATCH_THRESHOLD = 0.50
+MATCH_MARGIN = 0.05
 
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
 
-        rgb_frame = frame[:, :, ::-1]
-        face_locations = face_recognition.face_locations(rgb_frame)
-        face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+class FaceEngine:
+    def __init__(self):
+        detector_path, recognizer_path = (checkpoint.destination for checkpoint in FACE_CHECKPOINTS)
+        self.detector = cv2.FaceDetectorYN.create(str(detector_path), "", (320, 320), 0.85)
+        self.recognizer = cv2.FaceRecognizerSF.create(str(recognizer_path), "")
 
-        for face_encoding, face_location in zip(face_encodings, face_locations):
-            y1, x2, y2, x1 = face_location
-            face_image = frame[y1:y2, x1:x2]
+    def faces(self, frame):
+        height, width = frame.shape[:2]
+        self.detector.setInputSize((width, height))
+        _, faces = self.detector.detect(frame)
+        return [] if faces is None else faces
 
-            image_filename = f"employee_{len(AuthData.query.all())}.jpg"
-            image_path = os.path.join(UPLOAD_FOLDER, image_filename)
-            cv2.imwrite(image_path, face_image)
+    def embedding(self, frame, face):
+        aligned = self.recognizer.alignCrop(frame, face)
+        feature = self.recognizer.feature(aligned).flatten().astype("<f4")
+        norm = np.linalg.norm(feature)
+        if feature.size != EMBEDDING_SIZE or not np.isfinite(norm) or norm == 0:
+            raise ValueError("A face could not be encoded.")
+        return feature / norm
 
-            return render_template('register_employee.html', image_path=image_path, encoding=face_encoding)
+    def enroll(self, image):
+        try:
+            with Image.open(BytesIO(image), formats=["JPEG", "PNG"]) as portrait:
+                if max(portrait.size) > 4096:
+                    raise ValueError("Choose a portrait up to 4096 pixels on its longest side.")
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as error:
+            raise ValueError("Choose a readable JPEG or PNG portrait.") from error
+        frame = cv2.imdecode(np.frombuffer(image, dtype=np.uint8), cv2.IMREAD_REDUCED_COLOR_2)
+        if frame is None:
+            raise ValueError("Choose a readable JPEG or PNG portrait.")
+        faces = self.faces(frame)
+        if len(faces) != 1:
+            raise ValueError("Choose a clear photo containing exactly one face.")
+        return self.embedding(frame, faces[0]).tobytes()
 
-    cap.release()
-    cv2.destroyAllWindows()
 
-def generate_frames():
-    known_employees = AuthData.query.all()
-    known_encodings = [emp.encoding for emp in known_employees]
-    known_names = [f"{emp.name} ({emp.department})" for emp in known_employees]
+def best_match(embedding, enrolled):
+    if not enrolled:
+        return "Unknown"
+    scores = sorted(((float(np.dot(embedding, feature)), name) for name, feature in enrolled), reverse=True)
+    best, name = scores[0]
+    if best < MATCH_THRESHOLD or (len(scores) > 1 and best - scores[1][0] < MATCH_MARGIN):
+        return "Unknown"
+    return name
 
-    cap = cv2.VideoCapture(0)  
 
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
-
-        small_frame = cv2.resize(frame, (0, 0), fx=0.25, fy=0.25)
-        rgb_frame = small_frame[:, :, ::-1]
-
-        face_locations = face_recognition.face_locations(rgb_frame)
-        face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
-
-        for face_encoding, face_location in zip(face_encodings, face_locations):
-            matches = face_recognition.compare_faces(known_encodings, face_encoding)
-            name = "Unknown"
-
-            if True in matches:
-                match_idx = matches.index(True)
-                name = known_names[match_idx]
-
-            y1, x2, y2, x1 = [i * 4 for i in face_location]
-            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
-            cv2.putText(frame, name, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
-
-        _, buffer = cv2.imencode('.jpg', frame)
-        frame_bytes = buffer.tobytes()
-        yield (b'--frame\r\n' b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-
-    cap.release()
-    cv2.destroyAllWindows()
+def recognition_frames(capture, known, engine):
+    enrolled = [(name, np.frombuffer(data, dtype="<f4")) for name, data in known
+                if len(data) == EMBEDDING_SIZE * 4]
+    try:
+        while True:
+            readable, frame = capture.read()
+            if not readable:
+                return
+            height, width = frame.shape[:2]
+            if width > 960:
+                frame = cv2.resize(frame, (960, max(1, round(height * 960 / width))))
+            output = frame.copy()
+            for face in engine.faces(frame):
+                name = best_match(engine.embedding(frame, face), enrolled)
+                x, y, width, height = map(int, face[:4])
+                draw_box(output, (x, y, x + width, y + height), name, (107, 223, 122))
+            encoded, data = cv2.imencode(".jpg", output)
+            if encoded:
+                yield mjpeg(data.tobytes())
+    finally:
+        capture.release()

@@ -183,7 +183,7 @@ python app.py
 
 Open `http://127.0.0.1:5000` and create an account. Flask stores user, camera, alert, and complaint records in `instance/user.db` by default. Set `DATABASE_URL` to use a different database. Existing tables in that database are preserved when running `init-db`.
 
-Copy `.env.example` to `.env` to configure optional services. Set a persistent random `FLASK_SECRET_KEY` to keep sessions across restarts and workers. Set `SESSION_COOKIE_SECURE=1` when serving exclusively over HTTPS.
+Copy `.env.example` to `.env` to configure optional services. Set a persistent random `FLASK_SECRET_KEY` to keep sessions across restarts and workers. Set `SESSION_COOKIE_SECURE=1` when serving exclusively over HTTPS. Create the initial operator accounts and set `INDSHIELD_OPEN_REGISTRATION=0` before exposing a workspace that has access to cameras.
 
 ### Connect a camera
 
@@ -219,6 +219,13 @@ Benchmark replacement checkpoints on the same hardware and clip. Include `--data
 ```bash
 python -m models.benchmark people static/outs/output.avi --weights models/yolov8n.pt path/to/yolo26n.pt
 ```
+
+### Optional integrations
+
+- **Employee recognition.** Run `python -m models.checkpoints face` to retrieve the official YuNet and SFace ONNX checkpoints. Open **Employee recognition** to enroll authorized employees and select a configured camera. An enrollment stores a face embedding and profile fields. Removing the enrollment deletes the stored embedding and takes effect on newly opened streams. Use recognition as a visual aid while reviewing the feed.
+- **Safety assistant.** It answers common app questions locally. Set `GEMINI_API_KEY` on the server to enable Gemini. `GEMINI_MODEL` overrides the default `gemini-3.8-flash`. When enabled, the assistant sends the question and recent chat history to Gemini.
+- **SMS.** Configure all four Twilio values in `.env.example` to send an SMS after a camera confirms a fire event. Incidents are recorded locally even when SMS delivery fails.
+- **Analytics.** Signed-in operators can review the most recent seven calendar days of their incidents and export the aggregate counts as CSV.
 
 ### Run the workflow tests
 

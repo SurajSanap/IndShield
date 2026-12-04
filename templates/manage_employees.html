@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from 'workspace_parts.html' import csrf, empty %}
+{% set workspace = true %}
+{% set page_name = 'Employee recognition' %}
+{% block title %}Enrolled employees · IndShield{% endblock %}
+{% block content %}
+<header class="page-heading"><div><h1>Enrolled employees</h1><p>Review or remove the profiles available to live recognition.</p></div>
+    <a class="btn" href="{{ url_for('face_auth_page') }}">Back to recognition</a>
+</header>
+<section class="panel">
+    {% if employees %}
+    <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Department</th><th scope="col">Actions</th></tr></thead>
+        <tbody>
+        {% for employee in employees %}
+        <tr>
+            <th scope="row">{{ employee.name }}</th><td>{{ employee.department or '—' }}</td>
+            <td><form method="post" action="{{ url_for('delete_employee', id=employee.id) }}">{{ csrf() }}<button type="submit" class="btn btn-danger">Remove enrollment</button></form></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table></div>
+    {% else %}
+    {{ empty('◎', 'No employees enrolled', 'Enrolled employee profiles will appear here.') }}
+    {% endif %}
+</section>
+{% endblock %}

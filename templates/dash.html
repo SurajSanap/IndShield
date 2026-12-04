@@ -27,12 +27,12 @@
     <section class="panel" aria-labelledby="feeds-title">
         <div class="panel-heading"><h2 id="feeds-title">Camera feeds</h2><a class="text-link" href="{{ url_for('manage_cam_page') }}">Camera settings <span aria-hidden="true">↗</span></a></div>
         {% for camera in cameras %}
-        <article class="camera-panel" data-feed="{{ url_for('video_feed', Cam_id=camera.Cam_id) }}" data-state="idle">
+        <article class="camera-panel"{% if camera.Cam_id %} data-feed="{{ url_for('video_feed', Cam_id=camera.Cam_id) }}" data-state="idle"{% endif %}>
             <h3>{{ identity(camera) }}</h3>
             <div class="camera-picture"><span class="empty-icon" aria-hidden="true">▣</span><img alt="Live feed for {{ identity(camera) }}" hidden></div>
             <div class="feed-bottom">
-                <span class="feed-status" data-feed-status aria-live="polite">Feed stopped</span>
-                <button class="btn" type="button">Start feed</button>
+                <span class="feed-status" data-feed-status aria-live="polite">{{ 'Feed stopped' if camera.Cam_id else 'Camera ID is missing' }}</span>
+                {% if camera.Cam_id %}<button class="btn" type="button">Start feed</button>{% endif %}
             </div>
             <div class="tag-row">{{ checks(camera) }}</div>
         </article>

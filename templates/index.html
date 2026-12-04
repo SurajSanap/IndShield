@@ -7,7 +7,7 @@
         <h1 id="home-title">See what needs attention.</h1>
         <p>Monitor work areas for fire, missing safety gear, restricted zone entry, and emergency gestures from one workspace.</p>
         <div class="hero-actions">
-            <a class="btn btn-primary" href="{{ url_for('dash_page' if current_user.is_authenticated else 'register') }}">Open safety workspace <span aria-hidden="true">↗</span></a>
+            <a class="btn btn-primary" href="{{ url_for('dash_page' if current_user.is_authenticated else 'register' if config.OPEN_REGISTRATION else 'login') }}">Open safety workspace <span aria-hidden="true">↗</span></a>
             <a class="btn" href="#features">Explore features <span aria-hidden="true">↓</span></a>
         </div>
     </div>

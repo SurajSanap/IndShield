@@ -1,105 +1,36 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    
-    <title>Analytics Dashboard</title>
-    <link href="https://cdn.lineicons.com/4.0/lineicons.css" rel="stylesheet" />
-
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha3/dist/css/bootstrap.min.css" rel="stylesheet"
-        integrity="sha384-KK94CHFLLe+nY2dmCWGMq91rCGa5gtU4mk92HdvYe+M/SXH301p5ILy+dN9+nJOZ" crossorigin="anonymous">
-    <link rel="stylesheet" href="static/css/style_dash.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="/static/css/analytics.css"> <!-- Custom Styling -->
-    <link rel="stylesheet" href="/static/css/style_dash.css"> <!-- Sidebar Styling -->
-    <style>
-        .chart-container {
-            padding: 20px;
-            margin-bottom: 30px;
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 10px;
-        }
-    </style>
-</head>
-<body>
-    <div class="wrapper">
-        {% include 'sidebar.html' %}
-        <div class="main">
-            <h1 class="title text-center my-4">Detection Model Analytics</h1>
-            <div class="row">
-                <div class="col-md-6 chart-container">
-                    <canvas id="lineChart"></canvas>
-                </div>
-                <div class="col-md-6 chart-container">
-                    <canvas id="barChart"></canvas>
-                </div>
+{% extends 'base.html' %}
+{% from 'workspace_parts.html' import empty %}
+{% set workspace = true %}
+{% set page_name = 'Analytics' %}
+{% block title %}Analytics · IndShield{% endblock %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>Incident analytics</h1><p>Review the last seven calendar days of safety events for your account.</p></div>
+    <a class="btn" href="{{ url_for('download_analytics') }}">Export CSV <span aria-hidden="true">↓</span></a>
+</header>
+<div class="dashboard-grid">
+    <section class="panel" aria-labelledby="daily-title">
+        <div class="panel-heading"><div><h2 id="daily-title">Incidents by day</h2><p>{{ total }} recorded in the last seven days</p></div></div>
+        <div class="spark-chart" role="list" aria-label="Daily incident counts">
+            {% for day in days %}
+            <div class="spark-day" role="listitem">
+                <div class="spark-bar" title="{{ day.label }} · {{ day.count }}"><span aria-hidden="true" style="height: {{ day.height }}%"></span></div>
+                <small>{{ day.label }}<br>{{ day.count }}<span class="sr-only"> incidents</span></small>
             </div>
-            <div class="row">
-                <div class="col-md-6 chart-container">
-                    <canvas id="doughnutChart"></canvas>
-                </div>
-                <div class="col-md-6 chart-container">
-                    <canvas id="radarChart"></canvas>
-                </div>
-            </div>
+            {% endfor %}
         </div>
-    </div>
-
-    <script>
-        const lineCtx = document.getElementById('lineChart').getContext('2d');
-        new Chart(lineCtx, {
-            type: 'line',
-            data: {
-                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May'],
-                datasets: [{
-                    label: 'Detection Accuracy',
-                    data: [85, 87, 90, 92, 95],
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    fill: false,
-                }]
-            },
-        });
-        
-        const barCtx = document.getElementById('barChart').getContext('2d');
-        new Chart(barCtx, {
-            type: 'bar',
-            data: {
-                labels: ['Model A', 'Model B', 'Model C'],
-                datasets: [{
-                    label: 'Processing Speed (ms)',
-                    data: [120, 90, 60],
-                    backgroundColor: ['#ff6384', '#36a2eb', '#ffce56']
-                }]
-            }
-        });
-
-        const doughnutCtx = document.getElementById('doughnutChart').getContext('2d');
-        new Chart(doughnutCtx, {
-            type: 'doughnut',
-            data: {
-                labels: ['True Positives', 'False Positives', 'False Negatives'],
-                datasets: [{
-                    data: [75, 15, 10],
-                    backgroundColor: ['#4bc0c0', '#ff6384', '#ffce56']
-                }]
-            }
-        });
-
-        const radarCtx = document.getElementById('radarChart').getContext('2d');
-        new Chart(radarCtx, {
-            type: 'radar',
-            data: {
-                labels: ['Speed', 'Accuracy', 'Scalability', 'Memory Usage', 'Latency'],
-                datasets: [{
-                    label: 'Model Performance',
-                    data: [90, 95, 85, 80, 75],
-                    borderColor: '#36a2eb',
-                    backgroundColor: 'rgba(54, 162, 235, 0.2)'
-                }]
-            }
-        });
-    </script>
-</body>
-</html>
+    </section>
+    <section class="panel" aria-labelledby="category-title">
+        <div class="panel-heading"><h2 id="category-title">Incident types</h2></div>
+        {% if categories %}
+        <ul class="incident-list">
+            {% for label, count in categories %}
+            <li><span class="incident-dot" aria-hidden="true"></span><div><strong>{{ label }}</strong><p>{{ count }} event{{ '' if count == 1 else 's' }}</p></div></li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        {{ empty('◇', 'No incidents this week', 'Confirmed alerts appear here after they are recorded.') }}
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

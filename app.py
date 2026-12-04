@@ -1,11 +1,14 @@
 import os
 import base64
+import csv
 import json
 import secrets
 import tempfile
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
 from datetime import datetime, timedelta
+from io import BytesIO, StringIO
 from pathlib import Path
 from uuid import UUID, uuid4
 from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template,
@@ -19,6 +22,9 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
 
+from assistant_service import DEFAULT_MODEL, AssistantLimiter, gemini_answer, local_answer
+from models.checkpoints import FACE_CHECKPOINTS
+
 load_dotenv(Path(__file__).with_name(".env"))
 logging.basicConfig(level=logging.INFO)
 
@@ -31,6 +37,9 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE") == "1",
     CAMERA_SOURCES=json.loads(os.getenv("INDSHIELD_CAMERA_SOURCES", "{}")),
+    OPEN_REGISTRATION=os.getenv("INDSHIELD_OPEN_REGISTRATION", "1") == "1",
+    GEMINI_API_KEY=os.getenv("GEMINI_API_KEY", ""),
+    GEMINI_MODEL=os.getenv("GEMINI_MODEL") or DEFAULT_MODEL,
 )
 
 db = SQLAlchemy(app)
@@ -55,9 +64,7 @@ def csrf_token():
 
 @app.before_request
 def check_csrf():
-    if request.method != "POST" or request.endpoint in {
-        "chatbot_api", "test_gemini_api", "chat_with_gemini", "debug_gemini",
-    }:
+    if request.method != "POST":
         return
     expected = session.get("_csrf")
     submitted = request.headers.get("X-CSRF-Token") or request.form.get("_csrf", "")
@@ -67,7 +74,7 @@ def check_csrf():
 
 @app.errorhandler(413)
 def upload_too_large(_error):
-    return "File exceeds the 100 MB request limit.", 413
+    return "This request exceeds the size limit.", 413
 
 
 @login_manager.user_loader
@@ -117,10 +124,21 @@ class IncidentCooldown(db.Model):
     last_seen = db.Column(db.DateTime, nullable=False)
 
 
+class Employee(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    name = db.Column(db.String(100), nullable=False)
+    department = db.Column(db.String(100))
+    embedding = db.deferred(db.Column(db.LargeBinary, nullable=False))
+
+
+assistant_limiter = AssistantLimiter()
 sms_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire-sms")
 
 
 def camera_source(camera_id):
+    if not camera_id:
+        return None
     if camera_id.isascii() and camera_id.isdecimal() and len(camera_id) <= 2:
         return int(camera_id)
     return app.config["CAMERA_SOURCES"].get(camera_id)
@@ -136,7 +154,7 @@ def login_page():
 
 @app.route('/register_page')
 def register_page():
-    return render_template("register.html")
+    return redirect(url_for("register"))
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -155,6 +173,9 @@ def login():
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
+    if not app.config["OPEN_REGISTRATION"]:
+        flash("Registration is closed. Contact your workspace administrator.")
+        return redirect(url_for("login"))
     if request.method == 'POST':
         username = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip().lower()
@@ -363,8 +384,6 @@ def complaint_form(id):
 @app.route("/complaints/<int:id>/attachment")
 @login_required
 def complaint_attachment(id):
-    from io import BytesIO
-
     entry = complaint.query.filter_by(id=id, user_id=current_user.id).first_or_404()
     if not entry.file_data:
         abort(404)
@@ -397,9 +416,53 @@ def delete_notification(id):
 def delete_camera(id):
     return delete_owned(Camera, id, "manage_cam_page", "Camera deleted.")
 
-@app.route('/analytics')
+def weekly_incidents(user_id):
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = today - timedelta(days=6)
+    day = db.func.date(Alert.date_time)
+    rows = db.session.execute(
+        db.select(day, Alert.alert_type, db.func.count(Alert.id))
+        .where(Alert.user_id == user_id, Alert.date_time >= start, Alert.date_time < today + timedelta(days=1))
+        .group_by(day, Alert.alert_type)
+        .order_by(day, Alert.alert_type)
+    )
+    return start, [(str(date), kind or "Unclassified", count) for date, kind, count in rows]
+
+
+@app.route("/analytics")
+@login_required
 def analytics():
-    return render_template('analytics.html')
+    start, rows = weekly_incidents(current_user.id)
+    daily = Counter()
+    categories = Counter()
+    for day, label, count in rows:
+        daily[day] += count
+        categories[label] += count
+    peak = max(daily.values(), default=1)
+    days = []
+    for index in range(7):
+        date = start + timedelta(days=index)
+        count = daily[date.date().isoformat()]
+        days.append({"label": date.strftime("%a %d"), "count": count, "height": round(count * 100 / peak)})
+    return render_template("analytics.html", days=days, categories=categories.most_common(), total=sum(daily.values()))
+
+
+@app.route("/analytics/export.csv")
+@login_required
+def download_analytics():
+    _, rows = weekly_incidents(current_user.id)
+    output = StringIO()
+    writer = csv.writer(output)
+    writer.writerow(("date", "incident_type", "count"))
+    for day, kind, count in rows:
+        if kind.startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+            kind = "'" + kind
+        writer.writerow((day, kind, count))
+    return Response(output.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": "attachment; filename=indshield-incidents.csv",
+        "Cache-Control": "private, no-store",
+    })
+
 
 @app.route('/logout', methods=['POST'])
 @login_required
@@ -433,83 +496,145 @@ def video_feed(Cam_id):
     return response
 
 
-#-----------CHATBOT-----------------
-API_KEY = os.getenv("GEMINI_API_KEY")
-
-@app.route('/chatbot')
+@app.route("/chatbot")
+@login_required
 def chatbot():
-    return render_template('chatbot.html') 
+    return render_template("chatbot.html", connected=bool(gemini_key()))
 
-@app.route('/chatbot/api', methods=['POST'])
+
+def gemini_key():
+    key = app.config["GEMINI_API_KEY"].strip()
+    return "" if key == "your_google_gemini_key" else key
+
+
+@app.route("/chatbot/api", methods=["POST"])
+@login_required
 def chatbot_api():
-    """Handle chatbot API requests with proper error handling for quota issues"""
-    try:
-        data = request.get_json()
-        user_message = data.get('message', '')
-        
-        if not user_message:
-            return jsonify({'error': 'No message provided'}), 400
-            
-        if not API_KEY or API_KEY == 'your_google_gemini_key':
-            return jsonify({
-                'error': 'Gemini API key not configured. Please set up your API key in the .env file.',
-                'fallback_response': 'I am IndShield AI assistant. I can help you with:\n- Understanding the safety monitoring features\n- Explaining motion detection and fire safety\n- Providing information about restricted zones\n- Assistance with face recognition systems\n\nHowever, the AI functionality requires a valid Gemini API key to be configured.'
-            }), 200
-            
-        # Import and use Gemini API
-        import google.generativeai as genai
-        genai.configure(api_key=API_KEY)
-        model = genai.GenerativeModel('gemini-1.5-flash')
-        
-        # Create context about IndShield
-        context = """
-        You are an AI assistant for IndShield, an industrial safety monitoring web application. 
-        IndShield features include:
-        - Motion Amplification: Detecting subtle equipment movements for predictive maintenance
-        - Emergency Alert System: Hand gesture detection (L pose) for emergency alerts
-        - Restricted Zone Enforcement: Monitoring unauthorized access to restricted areas
-        - Fire and Safety Gear Detection: Real-time detection of safety equipment and fire hazards
-        
-        Answer questions about these features, industrial safety, and how to use the application.
-        """
-        
-        prompt = f"{context}\n\nUser question: {user_message}"
-        response = model.generate_content(prompt)
-        
-        return jsonify({'response': response.text})
-        
-    except Exception as e:
-        error_msg = str(e)
-        
-        # Handle specific quota errors
-        if "quota" in error_msg.lower() or "429" in error_msg:
-            return jsonify({
-                'error': 'API quota exceeded. Please try again later or check your Gemini API billing.',
-                'fallback_response': f'I am IndShield AI assistant. Due to API limitations, I cannot provide AI responses right now. However, I can tell you that IndShield helps with:\n\n• Motion Detection for equipment monitoring\n• Emergency alerts through gesture recognition\n• Restricted zone access control\n• Fire and safety gear detection\n\nFor specific questions about the system, please refer to the documentation or contact support.'
-            }), 200
-        else:
-            return jsonify({
-                'error': f'An error occurred: {error_msg}',
-                'fallback_response': 'I apologize, but I cannot process your request right now. IndShield is an industrial safety monitoring system with features for motion detection, emergency alerts, zone monitoring, and safety compliance.'
-            }), 500
+    request.max_content_length = 24 * 1024
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("message"), str):
+        return jsonify(error="Enter a question."), 400
+    message = data["message"].strip()
+    if not 1 <= len(message) <= 1200:
+        return jsonify(error="Enter a question up to 1,200 characters."), 400
+    if not assistant_limiter.allow(current_user.id):
+        return jsonify(error="Wait a moment before sending another question."), 429
 
-#----------------------
-# Face authentication routes 
+    key = gemini_key()
+    if key:
+        history = []
+        entries = data.get("history")
+        if isinstance(entries, list):
+            for item in entries[-8:]:
+                if (isinstance(item, dict) and item.get("role") in ("user", "model")
+                        and isinstance(item.get("text"), str) and item["text"].strip()):
+                    history.append({"role": item["role"], "parts": [{"text": item["text"][:1200]}]})
+        try:
+            answer = gemini_answer(key, app.config["GEMINI_MODEL"], message, history)
+            if answer:
+                return jsonify(response=answer, source="gemini")
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            app.logger.warning("Gemini is unavailable. Serving local help.")
+    return jsonify(response=local_answer(message), source="local")
+
+
+def recognition_ready():
+    return all(checkpoint.destination.is_file() for checkpoint in FACE_CHECKPOINTS)
+
+
 @app.route('/upload_employee', methods=['GET', 'POST'])
+@login_required
 def upload_employee_route():
-    return upload_employee()
+    ready = recognition_ready()
+    if request.method == "GET":
+        return render_template("upload_employee.html", ready=ready)
+    if not ready:
+        abort(503, description="Install the employee recognition checkpoints first.")
+
+    name = request.form.get("name", "").strip()
+    department = request.form.get("department", "").strip()
+    portrait = request.files.get("image")
+    if not 1 <= len(name) <= 100 or len(department) > 100 or not portrait or request.form.get("consent") != "on":
+        flash("Enter a name and portrait, and confirm permission.", "error")
+        return redirect(url_for("upload_employee_route"))
+    limit = 5 * 1024 * 1024
+    image = portrait.read(limit + 1)
+    if len(image) > limit:
+        flash("Portraits must be 5 MB or smaller.", "error")
+        return redirect(url_for("upload_employee_route"))
+
+    from models.face_auth import FaceEngine
+
+    try:
+        embedding = FaceEngine().enroll(image)
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("upload_employee_route"))
+    except Exception:
+        app.logger.exception("Employee enrollment failed.")
+        flash("Employee recognition is currently unavailable.", "error")
+        return redirect(url_for("upload_employee_route"))
+
+    db.session.add(Employee(user_id=current_user.id, name=name, department=department, embedding=embedding))
+    db.session.commit()
+    flash("Employee enrolled.", "success")
+    return redirect(url_for("manage_employees_route"))
+
 
 @app.route('/live_recognition')
+@login_required
 def live_recognition_route():
-    return live_recognition()
+    camera_id = request.args.get("camera", type=int)
+    if camera_id is None:
+        return redirect(url_for("face_auth_page"))
+    camera = Camera.query.filter_by(id=camera_id, user_id=current_user.id).first_or_404()
+    source = camera_source(camera.Cam_id)
+    if source is None or not recognition_ready():
+        abort(503, description="The recognition feed is unavailable.")
+    known = db.session.execute(db.select(Employee.name, Employee.embedding)
+                               .where(Employee.user_id == current_user.id)).all()
+    if not known:
+        abort(409, description="Enroll an employee before starting live recognition.")
+
+    from models.camera_monitor import open_capture
+    from models.face_auth import FaceEngine, recognition_frames
+
+    try:
+        engine = FaceEngine()
+    except Exception:
+        app.logger.exception("Employee recognition could not start.")
+        abort(503, description="The recognition model could not load.")
+    capture = open_capture(source)
+    if not capture.isOpened():
+        capture.release()
+        abort(503, description="The camera is unavailable.")
+    response = Response(recognition_frames(capture, known, engine),
+                        mimetype="multipart/x-mixed-replace; boundary=frame",
+                        headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no"})
+    response.call_on_close(capture.release)
+    return response
+
 
 @app.route('/manage_employees')
+@login_required
 def manage_employees_route():
-    return manage_employees()
+    employees = Employee.query.filter_by(user_id=current_user.id).order_by(Employee.name).all()
+    return render_template("manage_employees.html", employees=employees)
+
+
+@app.route('/employees/<int:id>/delete', methods=['POST'])
+@login_required
+def delete_employee(id):
+    return delete_owned(Employee, id, "manage_employees_route", "Employee enrollment removed.")
+
 
 @app.route('/face_auth')
+@login_required
 def face_auth_page():
-    return render_template('face_auth.html')
+    cameras = Camera.query.filter_by(user_id=current_user.id).order_by(Camera.id).all()
+    count = Employee.query.filter_by(user_id=current_user.id).count()
+    return render_template("face_auth.html", ready=recognition_ready(), employee_count=count, cameras=cameras)
+
 
 @app.route('/about')
 def about():
@@ -573,221 +698,6 @@ def process_frames(capture, camera_key, enabled, user_id):
     finally:
         capture.release()
 
-
-# Gemini API routes for chatbot functionality
-def test_gemini_endpoints(api_key, test_message="Hello", max_tokens=2048):
-    """Test different Gemini API endpoints to find the working one"""
-    endpoints = [
-        'https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent',
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent',
-        'https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent',
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent'
-    ]
-    
-    headers = {'Content-Type': 'application/json'}
-    payload = {
-        'contents': [{'parts': [{'text': test_message}]}],
-        'generationConfig': {
-            'temperature': 0.7,
-            'topK': 40,
-            'topP': 0.95,
-            'maxOutputTokens': max_tokens
-        }
-    }
-    
-    for endpoint in endpoints:
-        try:
-            url = f"{endpoint}?key={api_key}"
-            response = requests.post(url, headers=headers, json=payload, timeout=15)
-            if response.status_code == 200:
-                return endpoint, response
-        except:
-            continue
-    
-    return None, None
-
-@app.route('/test_gemini_api', methods=['POST'])
-def test_gemini_api():
-    """Test Gemini API connection with endpoint discovery"""
-    try:
-        data = request.get_json()
-        api_key = data.get('api_key')
-        message = data.get('message', 'Hello, this is a connection test.')
-        
-        if not api_key:
-            return jsonify({'success': False, 'error': 'API key is required'})
-        
-        # Try to find a working endpoint
-        working_endpoint, response = test_gemini_endpoints(api_key, message)
-        
-        if working_endpoint and response:
-            data = response.json()
-            if 'candidates' in data and len(data['candidates']) > 0:
-                # Store the working endpoint in session or return it
-                return jsonify({
-                    'success': True, 
-                    'message': 'API connection successful',
-                    'endpoint': working_endpoint
-                })
-            else:
-                return jsonify({'success': False, 'error': 'API returned empty response'})
-        else:
-            return jsonify({
-                'success': False, 
-                'error': 'Unable to connect to any Gemini API endpoint. This could mean:\n1. Gemini API is not available in your region\n2. Your API key is invalid or expired\n3. API quotas are exceeded\n4. Network connectivity issues\n\nPlease try:\n- Regenerating your API key\n- Using a VPN if in an unsupported region\n- Checking Google Cloud Console for API status'
-            })
-            
-    except requests.exceptions.Timeout:
-        return jsonify({'success': False, 'error': 'Request timed out. Please check your internet connection.'})
-    except requests.exceptions.ConnectionError:
-        return jsonify({'success': False, 'error': 'Unable to connect to Gemini API. Please check your internet connection.'})
-    except Exception as e:
-        logging.error(f"Gemini API test error: {e}")
-        return jsonify({'success': False, 'error': f'Connection failed: {str(e)}'})
-
-@app.route('/chat_with_gemini', methods=['POST'])
-def chat_with_gemini():
-    """Handle chat requests with Gemini API"""
-    try:
-        data = request.get_json()
-        api_key = data.get('api_key')
-        user_message = data.get('message')
-        conversation_history = data.get('conversation_history', [])
-        
-        if not api_key or not user_message:
-            return jsonify({'success': False, 'error': 'API key and message are required'})
-        
-        # System prompt with IndShield information
-        system_prompt = """You are the IndShield AI Assistant, an expert on industrial safety and the IndShield web application. IndShield is a cutting-edge web application designed to revolutionize industrial safety protocols using advanced technologies.
-
-Key Features of IndShield:
-- Motion Amplification: Identifies subtle equipment movements invisible to the naked eye for proactive maintenance
-- Emergency Alert System: Detects specific gestures (L pose) for emergency assistance
-- Restricted Zone Enforcement: Uses CCTV feeds and object detection to monitor unauthorized access
-- Fire and Safety Gear Detection: Employs machine learning to identify safety gear and fire risks in real-time
-- Live Recognition: Real-time employee face recognition for access control and safety monitoring
-
-Technologies Used:
-- Backend: Flask (Python web framework)
-- Database: SQLAlchemy ORM with SQLite
-- Machine Learning: YOLOv8 for object detection
-- Computer Vision: OpenCV for image/video processing
-- Face Recognition: Custom OpenCV-based face detection system
-- Frontend: Bootstrap 5, modern CSS with glass morphism design
-
-Benefits:
-- Early detection of potential issues to minimize downtime
-- Enhanced maintenance and equipment optimization
-- Reduced risk of accidents through safety protocol enforcement  
-- Improved emergency response times
-
-You should provide helpful, accurate information about IndShield's features, troubleshooting, setup instructions, and industrial safety best practices. Always maintain a professional and helpful tone."""
-        
-        # Build a more structured message for better responses
-        context_message = f"""You are the IndShield AI Assistant, an expert on industrial safety and the IndShield web application. 
-
-IndShield is a cutting-edge web application designed to revolutionize industrial safety protocols using advanced technologies.
-
-Key Features of IndShield:
-- Motion Amplification: Identifies subtle equipment movements invisible to the naked eye for proactive maintenance
-- Emergency Alert System: Detects specific gestures (L pose) for emergency assistance  
-- Restricted Zone Enforcement: Uses CCTV feeds and object detection to monitor unauthorized access
-- Fire and Safety Gear Detection: Employs machine learning to identify safety gear and fire risks in real-time
-- Live Recognition: Real-time employee face recognition for access control and safety monitoring
-
-Technologies Used:
-- Backend: Flask (Python web framework)
-- Database: SQLAlchemy ORM with SQLite
-- Machine Learning: YOLOv8 for object detection
-- Computer Vision: OpenCV for image/video processing
-- Face Recognition: Custom OpenCV-based face detection system
-- Frontend: Bootstrap 5, modern CSS with glass morphism design
-
-Please provide helpful, accurate information about IndShield's features, troubleshooting, setup instructions, and industrial safety best practices. Always maintain a professional and helpful tone.
-
-User question: {user_message}
-
-Please provide a complete and detailed response:"""
-        
-        # Try to find a working endpoint for the chat with higher token limit
-        working_endpoint, response = test_gemini_endpoints(api_key, context_message, max_tokens=2048)
-        
-        if working_endpoint and response and response.status_code == 200:
-            result = response.json()
-            if 'candidates' in result and len(result['candidates']) > 0:
-                bot_response = result['candidates'][0]['content']['parts'][0]['text']
-                return jsonify({
-                    'success': True, 
-                    'response': bot_response
-                })
-            else:
-                return jsonify({'success': False, 'error': 'No response generated from API'})
-        else:
-            return jsonify({
-                'success': False, 
-                'error': 'Unable to connect to Gemini API. Please check your API key and internet connection.'
-            })
-            
-    except requests.exceptions.Timeout:
-        return jsonify({'success': False, 'error': 'Request timed out. Please try again.'})
-    except requests.exceptions.ConnectionError:
-        return jsonify({'success': False, 'error': 'Unable to connect to Gemini API. Please check your internet connection.'})
-    except Exception as e:
-        logging.error(f"Gemini API chat error: {e}")
-        return jsonify({'success': False, 'error': f'Chat request failed: {str(e)}'})
-
-@app.route('/debug_gemini', methods=['POST'])
-def debug_gemini():
-    """Debug route to test different Gemini API configurations"""
-    try:
-        data = request.get_json()
-        api_key = data.get('api_key')
-        
-        if not api_key:
-            return jsonify({'success': False, 'error': 'API key is required'})
-        
-        debug_info = []
-        
-        # Test different endpoints
-        endpoints = [
-            ('v1/gemini-pro', 'https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent'),
-            ('v1beta/gemini-pro', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent'),
-            ('v1/gemini-1.5-flash', 'https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent'),
-            ('v1beta/gemini-1.5-flash', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent')
-        ]
-        
-        headers = {'Content-Type': 'application/json'}
-        payload = {
-            'contents': [{'parts': [{'text': 'Hello, this is a test.'}]}],
-            'generationConfig': {'temperature': 0.7, 'maxOutputTokens': 100}
-        }
-        
-        for name, endpoint in endpoints:
-            try:
-                url = f"{endpoint}?key={api_key}"
-                response = requests.post(url, headers=headers, json=payload, timeout=10)
-                debug_info.append({
-                    'endpoint': name,
-                    'status_code': response.status_code,
-                    'success': response.status_code == 200,
-                    'error': response.text if response.status_code != 200 else None
-                })
-            except Exception as e:
-                debug_info.append({
-                    'endpoint': name,
-                    'status_code': None,
-                    'success': False,
-                    'error': str(e)
-                })
-        
-        return jsonify({
-            'success': True,
-            'debug_info': debug_info,
-            'api_key_prefix': api_key[:10] + '...' if len(api_key) > 10 else api_key
-        })
-        
-    except Exception as e:
-        return jsonify({'success': False, 'error': f'Debug failed: {str(e)}'})
 
 if __name__ == "__main__":
     with app.app_context():
